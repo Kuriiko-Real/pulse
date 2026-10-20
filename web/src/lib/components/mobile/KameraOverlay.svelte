@@ -828,7 +828,7 @@
                  Tippen auf einen Griff wählt ihn aus (weiß); die ±Knöpfe
                  verschieben dann IHN in 1-s-Schritten, ohne Auswahl spulen
                  sie ±10 s. -->
-            <div class="absolute inset-x-0 top-0 z-20 px-12 pt-[34px] ios:pt-[calc(34px+var(--safe-top))]" data-testid="camera-draft-trim">
+            <div class="absolute inset-x-0 top-0 z-20 px-12 pt-[34px] handy:pt-[calc(34px+var(--safe-top))]" data-testid="camera-draft-trim">
               <!-- svelte-ignore a11y_no_static_element_interactions -->
               <div
                 bind:this={spur}
@@ -905,7 +905,7 @@
            dem Verwerfen-Knopf, und ein Kamera-Wechsel über dem Entwurf
            wäre tote UI. -->
       {#if !entwurfDatei}
-        <div class="absolute inset-x-0 top-0 z-20 flex items-center justify-between px-5 pt-[26px] pb-5 ios:pt-[calc(26px+var(--safe-top))] ios:pl-[max(1.25rem,var(--safe-left))] ios:pr-[max(1.25rem,var(--safe-right))]">
+        <div class="absolute inset-x-0 top-0 z-20 flex items-center justify-between px-5 pt-[26px] pb-5 handy:pt-[calc(26px+var(--safe-top))] handy:pl-[max(1.25rem,var(--safe-left))] handy:pr-[max(1.25rem,var(--safe-right))]">
           <button
             type="button"
             class="flex size-11 items-center justify-center rounded-full border border-white/10 bg-black/40 text-white backdrop-blur-md transition-transform active:scale-90"
@@ -930,7 +930,7 @@
       <!-- Aufnahme-Timer (gleicher Riegel wie die Kopfleiste: ~1 mm tiefer) -->
       {#if nimmtAuf}
         <div
-          class="absolute left-1/2 top-[30px] ios:top-[calc(30px+var(--safe-top))] z-20 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-white/10 bg-black/50 px-4 py-1.5 shadow-[0_0_24px_rgba(37,99,235,0.35)] backdrop-blur-md"
+          class="absolute left-1/2 top-[30px] handy:top-[calc(30px+var(--safe-top))] z-20 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-white/10 bg-black/50 px-4 py-1.5 shadow-[0_0_24px_rgba(37,99,235,0.35)] backdrop-blur-md"
           data-testid="camera-overlay-timer"
         >
           <span class="bg-error size-2.5 animate-pulse rounded-full shadow-[0_0_8px_rgba(239,68,68,0.9)]"></span>
@@ -941,7 +941,7 @@
       {/if}
 
       <!-- Untere Aktionszone. -->
-      <div class="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/85 to-transparent px-6 pt-12 pb-8 ios:pb-[calc(2rem+var(--safe-bottom))] ios:pl-[max(1.5rem,var(--safe-left))] ios:pr-[max(1.5rem,var(--safe-right))]">
+      <div class="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/85 to-transparent px-6 pt-12 pb-8 handy:pb-[calc(2rem+var(--safe-bottom))] handy:pl-[max(1.5rem,var(--safe-left))] handy:pr-[max(1.5rem,var(--safe-right))]">
         {#if nimmtAuf}
           <!-- Aufnahme läuft: Modus gesperrt, Auslöser ist der Stopp. -->
           <div class="flex items-center justify-center">
@@ -956,45 +956,41 @@
             </button>
           </div>
         {:else if entwurfDatei}
-          <!-- Beizeile (WhatsApp-Prinzip): Text, der MIT dem Medium rausgeht.
-               Enter sendet direkt. -->
-          <input
-            type="text"
-            bind:value={entwurfText}
-            placeholder={m.message_input_placeholder()}
-            class="mb-4 w-full rounded-2xl border border-white/15 bg-black/50 px-4 py-3 text-base text-white backdrop-blur-md outline-none placeholder:text-white/50 focus:border-white/30 [@media(pointer:fine)]:text-sm"
-            onkeydown={(e) => {
-              if (e.key === 'Enter' && !e.isComposing) void entwurfSenden();
-            }}
-            data-testid="camera-draft-caption"
-          />
-          <!-- Entwurf fertig: senden oder verwerfen. -->
-          <div class="flex items-center justify-between">
+          <!-- Entwurf-Zeile WhatsApp-Stil (Nutzerwunsch 2026-10-20):
+               Verwerfen — Beizeile — Senden in EINER Reihe; die Beizeile
+               geht als Text mit dem Medium raus, Enter sendet direkt. -->
+          <div class="flex items-center gap-3" data-testid="camera-draft-row">
             <button
               type="button"
-              class="flex flex-col items-center gap-1.5 transition-transform active:scale-90"
+              class="flex size-12 shrink-0 items-center justify-center rounded-full border border-white/25 bg-black/40 text-white backdrop-blur-md transition-transform active:scale-90"
               onclick={entwurfWeg}
+              aria-label={m.message_input_recording_discard()}
               data-testid="camera-discard"
             >
-              <span class="flex size-14 items-center justify-center rounded-full border border-white/30 bg-white/10 backdrop-blur-md">
-                <XIcon class="size-6 text-white" />
-              </span>
-              <span class="text-2xs font-semibold text-white/90">
-                {m.message_input_recording_discard()}
-              </span>
+              <XIcon class="size-5 text-white" />
             </button>
+            <input
+              type="text"
+              bind:value={entwurfText}
+              placeholder={m.message_input_placeholder()}
+              class="min-w-0 flex-1 rounded-full border border-white/15 bg-black/50 px-4 py-3 text-base text-white backdrop-blur-md outline-none placeholder:text-white/50 focus:border-white/30 [@media(pointer:fine)]:text-sm"
+              onkeydown={(e) => {
+                if (e.key === 'Enter' && !e.isComposing) void entwurfSenden();
+              }}
+              data-testid="camera-draft-caption"
+            />
             <button
               type="button"
-              class="accent-gradient flex size-16 items-center justify-center rounded-full shadow-[0_8px_30px_rgba(37,99,235,0.5)] transition-transform active:scale-90"
+              class="accent-gradient flex size-14 shrink-0 items-center justify-center rounded-full shadow-[0_8px_30px_rgba(37,99,235,0.5)] transition-transform active:scale-90"
               onclick={() => void entwurfSenden()}
               disabled={sendeLaeuft || schneideLaeuft}
               data-testid="camera-send"
               aria-label={m.kamera_senden()}
             >
               {#if sendeLaeuft || schneideLaeuft}
-                <LoaderCircleIcon class="size-7 animate-spin text-white" />
+                <LoaderCircleIcon class="size-6 animate-spin text-white" />
               {:else}
-                <SendHorizontalIcon class="size-7 text-white" />
+                <SendHorizontalIcon class="size-6 text-white" />
               {/if}
             </button>
           </div>
@@ -1003,7 +999,7 @@
                — der aktive Modus ist weiß mit blauem Unterstrich, der
                inaktive gedimmt. -->
           <div
-            class="absolute inset-x-0 bottom-44 ios:bottom-[calc(11rem+var(--safe-bottom))] z-20 flex items-center justify-center gap-6"
+            class="absolute inset-x-0 bottom-44 handy:bottom-[calc(11rem+var(--safe-bottom))] z-20 flex items-center justify-center gap-6"
             data-testid="camera-mode-bar"
           >
             <button

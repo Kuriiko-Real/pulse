@@ -260,9 +260,9 @@ import { Portal } from 'bits-ui';
   let spielerLaeuft = $state(false);
   let spielerPosition = $state(0);
   let spielerDauer = $state(0);
-  /** Nutzer hat per Knopf pausiert — der Auto-Start nach einem Slot-Wechsel
-   *  darf das nicht überstimmen. */
-  let nutzerPausiert = false;
+  /** Videos starten IMMER pausiert (Nutzerwunsch 2026-10-20): Abspielen
+   *  nur über den Mittel-Knopf. Kein Auto-Play beim Öffnen oder Blättern,
+   *  und beim Weiterwischen wird das laufende Video angehalten. */
   /** Bedienelemente (✕, Name, Zähler, Pfeile, Mittel-Knopf, Spur): 2 s ohne
    *  Interaktion → ausblenden (nur bei laufendem Video). Ein Tipp auf den
    *  Bildschirm SCHALTET: sichtbar → weg, weg → zurück. */
@@ -349,7 +349,6 @@ import { Portal } from 'bits-ui';
     urlB = null;
     bereitB = false;
     aktiverSlot = 'A';
-    nutzerPausiert = false;
     if (geklickt.video) {
       urlA = geklickt.url;
       bereitA = false;
@@ -367,6 +366,10 @@ import { Portal } from 'bits-ui';
     try {
       const eintrag = galerie[ziel];
       slideRichtung = richtung >= 0 ? 1 : -1;
+      // SOFORT anhalten — nicht erst, wenn der Zielslot geladen ist (bis
+      // dahin lief Ton/Bild des alten Videos weiter, Nutzerwunsch 2026-10-20).
+      aktivesVideo()?.pause();
+      spielerLaeuft = false;
       steuerungZeigen();
       // Videos: Slot ggf. laden/awaiten — passiert VERDECKT, das Sichtbare
       // steht einfach noch auf dem alten (bereits dekodierten) Bild.
@@ -386,22 +389,20 @@ import { Portal } from 'bits-ui';
           }
           await warteAufFrame(el);
         }
-        aktivesVideo()?.pause();
-        nutzerPausiert = false;
         aktiverSlot = naechster;
         spielerPosition = 0;
         spielerDauer = el.duration || 0;
         slideLaeuft = true;
         clearTimeout(slideWache);
         slideWache = setTimeout(() => (slideLaeuft = false), 400);
-        void el.play().catch(() => {});
+        // Immer PAUSIERT stehen bleiben (Nutzerwunsch 2026-10-20): Play
+        // nur über den Mittel-Knopf — auch der neue Slot startet nicht
+        // von selbst, falls er aus einer früheren Ansicht noch lief.
+        el.pause();
         nachladen(1);
       } else {
-        // Foto: laufendes Video anhalten, Index schieben, gleiche Slide-
-        // Animation über Schwarz (das <img> steht sofort — Thumb gecacht).
-        aktivesVideo()?.pause();
-        nutzerPausiert = false;
-        spielerLaeuft = false;
+        // Foto: Index schieben, gleiche Slide-Animation über Schwarz
+        // (das <img> steht sofort — Thumb gecacht).
         slideLaeuft = true;
         clearTimeout(slideWache);
         slideWache = setTimeout(() => (slideLaeuft = false), 400);
@@ -419,22 +420,22 @@ import { Portal } from 'bits-ui';
     const el = aktivesVideo();
     if (!el) return;
     if (el.paused) {
-      nutzerPausiert = false;
       void el.play().catch(() => {});
+      // 2 s Ruhe → Steuerung weg (auch wenn play() noch nicht „läuft" meldet)
+      clearTimeout(steuerungWache);
+      steuerungWache = setTimeout(() => (steuerungSichtbar = false), 2000);
     } else {
-      nutzerPausiert = true;
       el.pause();
+      steuerungZeigen();
     }
-    steuerungZeigen();
   }
 
-  /** Sobald der AKTIVE Slot seinen ersten Frame hat: abspielen (außer der
-   *  Nutzer hat bewusst pausiert) und den Nachbarn vorladen. */
+  /** Slot-Verwaltung (Dauer, Nachbarn vorladen) — bewusst OHNE Auto-Play:
+   *  der Mittel-Knopf ist der einzige Start. */
   $effect(() => {
     const bereit = aktiverBereit();
-    if (!bereit || nutzerPausiert) return;
+    if (!bereit) return;
     const el = aktivesVideo();
-    if (el && el.paused) void el.play().catch(() => {});
     spielerDauer = el?.duration || 0;
     nachladen(1);
   });
@@ -462,14 +463,16 @@ import { Portal } from 'bits-ui';
   }
 
   function schliesseVollbild(): void {
-    // iOS: ein Video mit Quelle bleibt bei WebKit als „Jetzt läuft" stehen —
-    // auch abgehängt und pausiert, mit Zeitleiste auf dem Sperrbildschirm.
-    // Erst ohne Quelle gibt WebKit die Anmeldung frei. Andere Plattformen
-    // behalten ihr Verhalten.
-    if (isIosWebKit()) {
-      for (const el of [spielerA, spielerB]) {
-        if (!el) continue;
-        el.pause();
+    // Wegwischen/Schließen stoppt das Video SOFORT auf allen Plattformen
+    // (Nutzerwunsch 2026-10-20): beide Slots anhalten.
+    for (const el of [spielerA, spielerB]) {
+      if (!el) continue;
+      el.pause();
+      // iOS: ein Video mit Quelle bleibt bei WebKit als „Jetzt läuft" stehen —
+      // auch abgehängt und pausiert, mit Zeitleiste auf dem Sperrbildschirm.
+      // Erst ohne Quelle gibt WebKit die Anmeldung frei. Andere Plattformen
+      // behalten ihr Verhalten.
+      if (isIosWebKit()) {
         el.removeAttribute('src');
         el.load();
       }

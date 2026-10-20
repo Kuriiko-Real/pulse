@@ -383,7 +383,7 @@
 </script>
 
 <section
-  class="glass-panel {eintritt} relative flex h-full min-w-0 flex-1 flex-col overflow-hidden rounded-none nicht-handy:rounded-2xl"
+  class="glass-panel {eintritt} relative flex h-full min-w-0 flex-1 flex-col overflow-hidden rounded-none nicht-handy:rounded-2xl handy:-mt-[var(--safe-top)] handy:h-[calc(100%+var(--safe-top))]"
   aria-label={channel ? channel.name : pm.chat_view_select_channel()}
   ondragenter={onZoneDragEnter}
   ondragover={onZoneDragOver}
@@ -399,8 +399,13 @@
     </div>
   {/if}
   <!-- Geschlossene Kopfleiste (Entwurf D): eigener Grund + Trennlinie nach
-       unten, damit sich der Chat-Körper klar darunter absetzt. -->
-  <header class="bg-popover border-border flex h-14 items-center gap-2.5 border-b px-3 nicht-handy:px-5">
+       unten, damit sich der Chat-Körper klar darunter absetzt. Am Handy
+       reicht sie hinter die Statusleiste durch (Nutzerwunsch 2026-10-20):
+       der Panel-Root ist um --safe-top hochgezogen, die Leiste bekommt
+       diesen Bereich als eigenen Grund und wächst um ihn. -->
+  <header
+    class="bg-popover border-border flex h-[calc(3.5rem+var(--safe-top))] items-center gap-2.5 border-b px-3 pt-[var(--safe-top)] nicht-handy:h-14 nicht-handy:px-5 nicht-handy:pt-0"
+  >
     {#if channel}
       <!-- Zurueck-Pfeil nur auf dem Handy: dort ist der Chat ein
            aufgeschobener Bildschirm ueber seiner Liste. Ab `md` steht die

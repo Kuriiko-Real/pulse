@@ -308,10 +308,45 @@ import { Portal } from 'bits-ui';
   let wechselLaeuft = false;
 
   function warteAufFrame(el: HTMLVideoElement, frist = 1500): Promise<void> {
-    if (el.readyState >= 2) return Promise.resolve();
+    if (el.readyState >= 2) {
+      return ersterGezeichneterFrame(el, frist);
+    }
     return new Promise((resolve) => {
-      el.onloadeddata = () => resolve();
+      el.onloadeddata = () => void ersterGezeichneterFrame(el, frist).then(resolve);
       setTimeout(resolve, frist);
+    });
+  }
+
+  /** Erster GEZEICHNETER Frame — `loadeddata` meldet nur „Bytes da", aber
+   *  der WebView malt ein PAUSIERTES Video als graues Kästchen, bis ein
+   *  Frame wirklich komponiert wurde (früher versteckte das Auto-Play).
+   *  rVFC meldet die Komposition; der Mini-Seek auf 0.001 zwingt den
+   *  Dekodierer zusätzlich, Frame 1 zu liefern (KameraOverlay-Trick). */
+  function ersterGezeichneterFrame(
+    el: HTMLVideoElement,
+    frist = 1500
+  ): Promise<void> {
+    const mitCallback = el as HTMLVideoElement & {
+      requestVideoFrameCallback?: (cb: () => void) => number;
+    };
+    return new Promise((resolve) => {
+      let fertig = false;
+      const ab = (): void => {
+        if (fertig) return;
+        fertig = true;
+        clearTimeout(wache);
+        resolve();
+      };
+      const wache = setTimeout(ab, frist);
+      if (mitCallback.requestVideoFrameCallback) {
+        mitCallback.requestVideoFrameCallback(ab);
+      } else if (el.readyState >= 2) {
+        ab();
+      } else {
+        el.onloadeddata = ab;
+      }
+      // Mini-Seek: ohne ihn bleibt das pausierte Video grau (kein Paint).
+      if (el.currentTime < 0.05) el.currentTime = 0.001;
     });
   }
 
@@ -735,9 +770,12 @@ import { Portal } from 'bits-ui';
           class="absolute inset-0 size-full object-contain {aktiverSlot === 'A' && bereitA
             ? 'opacity-100'
             : 'opacity-0'}"
-          onloadeddata={() => {
-            bereitA = true;
-            if (aktiverSlot === 'A') spielerDauer = spielerA?.duration || 0;
+          onloadeddata={(e) => {
+            const el = e.currentTarget;
+            void ersterGezeichneterFrame(el).then(() => {
+              bereitA = true;
+              if (aktiverSlot === 'A') spielerDauer = spielerA?.duration || 0;
+            });
           }}
           onplay={() => {
             if (aktiverSlot === 'A') spielerLaeuft = true;
@@ -758,9 +796,12 @@ import { Portal } from 'bits-ui';
           class="absolute inset-0 size-full object-contain {aktiverSlot === 'B' && bereitB
             ? 'opacity-100'
             : 'opacity-0'}"
-          onloadeddata={() => {
-            bereitB = true;
-            if (aktiverSlot === 'B') spielerDauer = spielerB?.duration || 0;
+          onloadeddata={(e) => {
+            const el = e.currentTarget;
+            void ersterGezeichneterFrame(el).then(() => {
+              bereitB = true;
+              if (aktiverSlot === 'B') spielerDauer = spielerB?.duration || 0;
+            });
           }}
           onplay={() => {
             if (aktiverSlot === 'B') spielerLaeuft = true;

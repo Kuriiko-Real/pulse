@@ -49,6 +49,12 @@ dependencies {
     // Nativer Voice-Motor (intern/docs/UEBERGABE-MOBILE-VOICE-NATIV.md) — Version
     // gepinnt gemäß Übergabe §5 Punkt 6. Zieht libwebrtc + OkHttp transitiv.
     implementation 'io.livekit:livekit-android:2.29.0'
+    // Eigene Push-Karte (PulseMessagingService/PulseKarte, 2026-10-20): das
+    // Firebase-Messaging-Plugin deklariert die Bibliothek nur als
+    // `implementation` — für unseren EIGENEN Service gehört sie explizit
+    // in den Compile-Classpath des App-Moduls. Version via google-services
+    // BOM des Plugins frei — direct dependency zieht die kompatible.
+    implementation 'com.google.firebase:firebase-messaging:24.1.0'
 }
 
 apply from: 'capacitor.build.gradle'

@@ -89,6 +89,12 @@ class FcmToken(Base):
     #: ``kette``, Migration 0105). Endet sie, fällt die Zeile
     #: (``push_widerruf.py``). ``NULL``: vor der Migration angemeldet.
     kette: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: ``android`` / ``ios`` / ``NULL`` (vor Migration 0108, oder unbekannt).
+    #: Nur Android-Zeilen bekommen den reinen Daten-Push (die App baut ihre
+    #: Karte selbst, ``fcm.py::_build_dm_data_message``); alles andere —
+    #: insbesondere iOS — bleibt beim notification-Block. ``NULL`` fährt im
+    #: alten Weg weiter: bestehende iPhones verlieren nichts.
+    plattform: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class VoipToken(Base):

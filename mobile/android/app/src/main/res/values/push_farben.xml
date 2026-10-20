@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Akzent der FCM-Push-Karten (AndroidManifest default_notification_color) —
-     das Marken-Grün aus ic_launcher_background. -->
+     App-Blau (Kartendesign 2026-10-20, Entwurf G1) — vorher Launch-Grün. -->
 <resources>
-    <color name="push_akzent">#10B981</color>
+    <color name="push_akzent">#2563EB</color>
 </resources>

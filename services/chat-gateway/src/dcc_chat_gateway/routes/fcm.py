@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from dcc_chat_gateway import badgezaehler
 from dcc_chat_gateway.db import SessionDep
@@ -36,6 +38,11 @@ class FcmTokenIn(BaseModel):
     #: Gerätelokale, persistierte Kennung des Klienten — der Upsert-Schlüssel
     #: je Gerät (Neuanmeldung upsertet die Zeile des Geräts, s. Modelldoku).
     geraet_id: str = Field(min_length=1, max_length=128)
+    #: ``android`` / ``ios`` — entscheidet über die Push-Form (Migration 0108):
+    #: nur Android-Zeilen bekommen den reinen Daten-Push (eigene Karte der
+    #: App), alles andere den bisherigen notification-Block. Optional, damit
+    #: ältere Clients weiter bauen.
+    plattform: str | None = Field(default=None, pattern="^(android|ios)$")
 
 
 class FcmTokenEntfernen(BaseModel):
@@ -47,6 +54,16 @@ class BadgeStand(BaseModel):
     #: sind keine Anzahl und sollen hart abgewiesen werden, nicht stillschweigend
     #: auf 0 gezogen — ein Klient, der das sendet, hat einen Fehler.
     anzahl: int = Field(ge=0, le=badgezaehler.OBERGRENZE)
+
+
+class GelesenIn(BaseModel):
+    #: Der FCM-Token — derselbe, dem der Push geschickt wurde. Er ist das
+    #: Gerätesecret dieser Anmeldung: unerratbar, sitzt als Extra IN der
+    #: Karte und geht hier über denselben TLS-Weg an denselben Server
+    #: zurück, der ihn ohnehin speichert.
+    token: str = Field(min_length=1, max_length=4096)
+    #: Der Kanal, dessen Karte den „Gelesen"-Knopf trug.
+    channel_id: int = Field(gt=0)
 
 
 @router.post("/token", status_code=status.HTTP_204_NO_CONTENT)
@@ -74,6 +91,13 @@ async def token_speichern(
         konflikt_detail="fcm_token_belegt",
         kette=geraetetoken.kette_des_aufrufers(current.payload),
     )
+    # Plattform nachziehen (Migration 0108) — der generische Upsert kennt
+    # das Feld nicht, und ein Update nach dem Upsert ist idempotent billig.
+    if payload.plattform is not None:
+        zeile = await session.get(FcmToken, (current.id, payload.geraet_id))
+        if zeile is not None and zeile.plattform != payload.plattform:
+            zeile.plattform = payload.plattform
+            await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -114,6 +138,111 @@ async def badge_melden(
     if not ratelimit_check("fcm_badge", current.id):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, detail="rate_limited")
     await badgezaehler.setzen(request.app.state.redis, current.id, payload.anzahl)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/gelesen", status_code=status.HTTP_204_NO_CONTENT)
+async def gelesen_von_karte(payload: GelesenIn, request: Request, session: SessionDep) -> Response:
+    """„Gelesen" aus der Push-Karte (Nutzerwunsch 2026-10-20).
+
+    Die Karte ist ein Daten-Push; ihre „Gelesen"-Aktion läuft, während die
+    App zu ist — ein JWT ist dort nicht zu haben. Autorisiert wird deshalb
+    mit dem FCM-Token selbst (``GelesenIn.token``): Es gehört zu genau
+    einem Konto, ist unerratbar, sitzt als Extra in der Karte dieses
+    Geräts und geht über denselben TLS-Weg an denselben Server zurück, der
+    es ohnehin speichert. Der Lesestand wandert mit Monotonie-Guard in
+    DM- oder Gruppen-Lesestand (bis zur jüngsten Nachricht des Kanals),
+    und der Ungelesen-Zähler des Kontos wird auf 0 gezogen — das wache
+    Gerät korrigiert ihn ohnehin bei der nächsten Rückkehr
+    (``badge_melden``). Still 404 auf fremden Tokens/Kanälen — die Route
+    verrät nicht, was fremde Geräte tun.
+    """
+    from dcc_chat_gateway.models import (
+        DirectMessageChannel,
+        DmLesestand,
+        GruppenLesestand,
+        Message,
+        PrivateGroupChannel,
+        PrivateGroupMember,
+    )
+
+    zeile = (
+        await session.execute(select(FcmToken).where(FcmToken.token == payload.token))
+    ).scalar_one_or_none()
+    if zeile is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+    user_id = zeile.user_id
+
+    neuester = await session.scalar(
+        select(func.max(Message.id)).where(Message.channel_id == payload.channel_id)
+    )
+    if neuester is None:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    kanal = await session.get(DirectMessageChannel, payload.channel_id)
+    if kanal is not None:
+        if user_id not in (kanal.user_a_id, kanal.user_b_id):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+        stmt = (
+            pg_insert(
+                DmLesestand
+            )
+            .values(
+                channel_id=kanal.id,
+                user_id=user_id,
+                last_read_message_id=neuester,
+            )
+            .on_conflict_do_update(
+                index_elements=[DmLesestand.channel_id, DmLesestand.user_id],
+                set_={
+                    "last_read_message_id": neuester,
+                    "gelesen_am": func.now(),
+                },
+                where=neuester > DmLesestand.last_read_message_id,
+            )
+        )
+        await session.execute(stmt)
+    else:
+        gruppe = await session.get(PrivateGroupChannel, payload.channel_id)
+        if gruppe is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+        mitglied = (
+            await session.execute(
+                select(PrivateGroupMember).where(
+                    PrivateGroupMember.gruppe_id == payload.channel_id,
+                    PrivateGroupMember.user_id == user_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if mitglied is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="not_found")
+        stmt = (
+            pg_insert(
+                GruppenLesestand
+            )
+            .values(
+                gruppe_id=gruppe.id,
+                user_id=user_id,
+                last_read_message_id=neuester,
+            )
+            .on_conflict_do_update(
+                index_elements=[GruppenLesestand.gruppe_id, GruppenLesestand.user_id],
+                set_={
+                    "last_read_message_id": neuester,
+                    "gelesen_am": func.now(),
+                },
+                where=neuester > GruppenLesestand.last_read_message_id,
+            )
+        )
+        await session.execute(stmt)
+    await session.commit()
+    # Ungelesen-Zähler auf 0 — best-effort, ohne Redis kein Fehler.
+    redis = getattr(request.app.state, "redis", None)
+    if redis is not None:
+        try:
+            await badgezaehler.setzen(redis, user_id, 0)
+        except Exception:  # noqa: BLE001 — der Lesestand steht schon
+            pass
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -220,8 +221,35 @@ def _build_dm_message(
     )
 
 
+def _build_dm_data_message(
+    *, token: str, payload: dict, badge: int | None = None
+) -> messaging.Message:
+    """Reiner Daten-Push für Android-Zeilen (Migration 0108, Nutzerwunsch
+    2026-10-20): die App baut ihre Karte selbst (``PulseMessagingService`` +
+    ``PulseKarte``) — Avatar/Kontextzeile und die „Gelesen"-Aktion wären im
+    notification-Block nicht darstellbar. Ohne notification-Block ruft FCM
+    ``onMessageReceived`` AUCH im Hintergrund auf; mit ``high``-Priorität
+    erscheint die Karte als Head-up. Der Plakette-Stand reist als
+    Datenfeld (die Datenwelt ist String→String).
+    """
+    daten = {k: v for k, v in payload.items() if isinstance(v, str)}
+    if badge is not None:
+        daten = {**daten, "badge": str(badge)}
+    return messaging.Message(
+        token=token,
+        data=daten,
+        android=messaging.AndroidConfig(
+            priority="high",
+            # Eine Karte je Kanal — weitere Nachrichten desselben Chats
+            # ersetzen die alte, statt den Benachrichtigungsspeicher zu fluten.
+            collapse_key=f"dm-{payload['channel_id']}",
+        ),
+    )
+
+
 def _send_one(
-    *, token: str, payload: dict, badge: int | None = None, lokal: Lokal | None = None
+    *, token: str, payload: dict, badge: int | None = None, lokal: Lokal | None = None,
+    daten_push: bool = False,
 ) -> str:
     """Ein Sendeversuch. Liefert ``"ok"``, ``"dead"`` oder ``"warn"``.
 
@@ -236,7 +264,9 @@ def _send_one(
         return "warn"
     try:
         messaging.send(
-            _build_dm_message(token=token, payload=payload, badge=badge, lokal=lokal)
+            _build_dm_data_message(token=token, payload=payload, badge=badge)
+            if daten_push
+            else _build_dm_message(token=token, payload=payload, badge=badge, lokal=lokal)
         )
         return "ok"
     except messaging.UnregisteredError:
@@ -313,12 +343,35 @@ async def dm_push_senden(
     def wach(uid: int) -> bool:
         return manager is not None and manager.user_socket_count(uid) > 0
 
+    # Gruppenname für die Karte (Nutzerwunsch 2026-10-20: der Gruppen-/
+    # Server-Chat muss in der Benachrichtigung stehen). Nur bei
+    # art == "gruppe" eine Abfrage; DMs tragen keinen Chatnamen.
+    gruppen_name = ""
+    if art == "gruppe":
+        try:
+            async with SessionLocal() as session:
+                from dcc_chat_gateway.models import PrivateGroupChannel
+
+                gruppe = await session.get(PrivateGroupChannel, channel_id)
+                if gruppe is not None:
+                    gruppen_name = gruppe.name
+        except Exception:  # noqa: BLE001 — der Name ist Schmuck, nicht Pflicht
+            gruppen_name = ""
+
     payload = {
         "type": "dm",
         "title": author_name or "Pulse",
         # ``text`` setzt nur die Warteschlange, für ein Bündel (inhaltsfrei).
         "body": text or dm_body(hat_anhang),
         "channel_id": str(channel_id),
+        # Für die eigene Karte der Android-App (``PulseKarte``): Absender,
+        # Chatkontext und Sendezeit — die Systemkarte des notification-Blocks
+        # könnte diese Felder nicht zeigen. (Inhalt bleibt draußen: der
+        # Riegel aus dem Modulkopf gilt weiter.)
+        "absender": author_name or "Pulse",
+        "gruppe": gruppen_name,
+        "art": art,
+        "ms": str(int(time.time() * 1000)),
     }
 
     try:
@@ -364,6 +417,10 @@ async def dm_push_senden(
                         payload=payload,
                         badge=badges.get(r.user_id),
                         lokal=lokal if (r.user_id, r.geraet_id) in ios else None,
+                        # Android baut seine Karte selbst (Migration 0108);
+                        # alles andere — vor allem iOS — bekommt den
+                        # bisherigen notification-Block.
+                        daten_push=(r.plattform == "android"),
                     )
                     for r in rows
                 ),

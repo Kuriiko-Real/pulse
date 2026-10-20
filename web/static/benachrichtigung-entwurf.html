@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pulse — Benachrichtigungs-Entwürfe, Runde 2</title>
+<style>
+  :root {
+    --border: rgba(255,255,255,0.08);
+    --wand: linear-gradient(135deg, #0b0b0c 0%, #0d0d0f 25%, #111113 50%, #131315 75%, #161618 100%);
+    --text: #f0f1f3;
+    --dim: #9ca3af;
+    --faint: #6b7280;
+    --brand: #3b82f6;
+    --gruen: #10b981;
+    --grad: linear-gradient(135deg, #2563eb, #3b82f6);
+    --karte: #1b1c21;
+  }
+  * { box-sizing: border-box; }
+  body { background: #0a0a0b; color: var(--text); font-family: ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif; padding: 24px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  .intro { color: var(--dim); font-size: 13.5px; max-width: 900px; line-height: 1.55; margin: 0 0 8px; }
+  .hinweis-vorne { display: inline-block; font-size: 12px; color: #fbbf24; border: 1px solid rgba(251,191,36,0.3); background: rgba(251,191,36,0.07); border-radius: 12px; padding: 6px 12px; margin: 4px 0 22px; }
+  .legende { display: flex; gap: 14px; flex-wrap: wrap; margin: 0 0 22px; }
+  .legende span { font-size: 12px; color: var(--dim); display: inline-flex; align-items: center; gap: 6px; }
+  .punkt { width: 9px; height: 9px; border-radius: 99px; display: inline-block; }
+  .raster { display: flex; flex-wrap: wrap; gap: 26px; align-items: flex-start; }
+  .entwurf { width: 340px; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--brand); background: rgba(59,130,246,0.14); border-radius: 99px; padding: 3px 10px; margin-bottom: 8px; }
+  .name { font-size: 15px; font-weight: 700; margin: 0 0 4px; }
+  .beschreibung { color: var(--dim); font-size: 12.5px; line-height: 1.5; margin: 0 0 10px; min-height: 68px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { font-size: 10.5px; font-weight: 600; border-radius: 99px; padding: 3px 9px; border: 1px solid var(--border); color: var(--dim); }
+  .chip.system { color: #34d399; border-color: rgba(52,211,153,0.35); background: rgba(52,211,153,0.08); }
+  .chip.app { color: #60a5fa; border-color: rgba(96,165,250,0.35); background: rgba(96,165,250,0.08); }
+  .chip.daten { color: #c084fc; border-color: rgba(192,132,252,0.35); background: rgba(192,132,252,0.08); }
+
+  .handy { width: 340px; height: 430px; border-radius: 28px; border: 1px solid var(--border); background: var(--wand); overflow: hidden; position: relative; box-shadow: 0 18px 50px rgba(0,0,0,0.55); }
+  .status { display: flex; justify-content: space-between; padding: 8px 16px 4px; font-size: 11px; color: var(--text); opacity: 0.85; position: relative; z-index: 3; }
+  .chatfleck { position: absolute; inset: 46px 14px 14px; border-radius: 16px; background: rgba(255,255,255,0.028); border: 1px solid var(--border); }
+  .chatzeile { position: absolute; height: 9px; border-radius: 6px; background: rgba(255,255,255,0.05); }
+
+  /* Die Popup-Karte */
+  .popup {
+    position: absolute; top: 34px; left: 8px; right: 8px; z-index: 2;
+    background: var(--karte); border-radius: 22px; padding: 13px 14px;
+    box-shadow: 0 10px 34px rgba(0,0,0,0.6);
+  }
+  .kopfzeile { display: flex; align-items: center; gap: 6px; }
+  .appname { font-size: 11px; color: var(--faint); font-weight: 600; }
+  .zeit { font-size: 11px; color: var(--faint); margin-left: auto; }
+  .titel { font-size: 13.5px; font-weight: 700; color: var(--text); }
+  .text { font-size: 13px; color: #c7cbd1; line-height: 1.4; }
+  .avatar { width: 40px; height: 40px; border-radius: 99px; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 15px; color: #fff; position: relative; }
+  .av1 { background: linear-gradient(135deg,#f59e0b,#ef4444); }
+  .av2 { background: linear-gradient(135deg,#10b981,#3b82f6); }
+  .av3 { background: linear-gradient(135deg,#8b5cf6,#ec4899); }
+  .online::after { content: ''; position: absolute; right: 0; bottom: 0; width: 10px; height: 10px; border-radius: 99px; background: #22c55e; border: 2px solid var(--karte); }
+
+  /* Gruppen-Chip */
+  .gchip {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 10.5px; font-weight: 700; letter-spacing: 0.02em;
+    color: #93c5fd; background: rgba(59,130,246,0.14);
+    border: 1px solid rgba(59,130,246,0.28);
+    border-radius: 99px; padding: 2px 8px;
+  }
+
+  /* Als-gelesen-Knopf */
+  .gelesen {
+    width: 38px; height: 38px; border-radius: 99px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    border: 1.5px solid rgba(52,211,153,0.45); color: #34d399;
+    font-size: 17px; font-weight: 800; background: rgba(52,211,153,0.07);
+  }
+  .gelesen.klein { width: 30px; height: 30px; font-size: 14px; }
+  .aktion { flex: 1; text-align: center; font-size: 12.5px; font-weight: 700; border-radius: 99px; padding: 8px 0; margin-top: 11px; }
+  .aktion.lesen { background: rgba(52,211,153,0.12); color: #34d399; border: 1px solid rgba(52,211,153,0.3); }
+  .aktion.blau { background: var(--grad); color: #fff; }
+
+  /* Akzentkante links */
+  .kante { position: absolute; left: 0; top: 14px; bottom: 14px; width: 3.5px; border-radius: 99px; background: var(--grad); }
+
+  /* In-App */
+  .zeile {
+    position: absolute; top: 40px; left: 10px; right: 10px; z-index: 2;
+    background: rgba(26,27,32,0.96); border: 1px solid var(--border);
+    border-radius: 18px; padding: 9px 11px;
+    display: flex; align-items: center; gap: 9px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.55); backdrop-filter: blur(8px);
+  }
+  .zeile .av { width: 32px; height: 32px; border-radius: 99px; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; color: #fff; }
+  .zeile b { font-size: 12.5px; }
+  .zeile .vorschau { font-size: 12.5px; color: #b8bdc4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .hinweis { margin: 26px 0 8px; color: var(--faint); font-size: 12px; }
+</style>
+</head>
+<body>
+  <h1>Benachrichtigungs-Popup — Runde 2</h1>
+  <p class="intro">
+    Alle Entwürfe haben jetzt <b>„Als gelesen markieren"</b> direkt in der Karte und nennen bei Gruppen-/Server-Chats
+    den <b>Chat-Namen</b> (Kontext-Zeile bzw. Chip). Testfall: <i>dev3 schickt in „Dev-Gruppe": „Hey, bist du da?"</i> —
+    bei privatem Chat fällt der Gruppen-Chip einfach weg.
+  </p>
+  <p class="hinweis-vorne">
+    Hinweis: Gelesen-Knopf + Avatar + Gruppenname gehen nur, wenn die App die Karte selbst baut
+    (Daten-Push — der Weg existiert auf deinem Zweig schon). Der heutige System-Karten-Stil von Android ist dann nur noch der Rahmen.
+  </p>
+  <div class="legende">
+    <span><i class="punkt" style="background:#34d399"></i> System-Popup (App im Hintergrund)</span>
+    <span><i class="punkt" style="background:#60a5fa"></i> In-App-Banner (App offen)</span>
+    <span><i class="punkt" style="background:#c084fc"></i> braucht Daten-Push (App baut die Karte)</span>
+  </div>
+
+  <div class="raster">
+
+    <!-- G1: Glas-Karte mit Kontextzeile + Gelesen-Kreis -->
+    <div class="entwurf">
+      <span class="tag">G1 — Hauptkarte</span>
+      <p class="name">Avatar, Kontext-Zeile, ✓-Kreis rechts</p>
+      <p class="beschreibung">Großer Avatar links, darüber Gruppen-Chip (blau) + Zeit, darunter Name fett und Nachricht. Rechts der grüne ✓-Kreis: antippen = als gelesen markieren, Karte weg, Haken in der Chatliste.</p>
+      <div class="handy">
+        <div class="status"><span>20:15</span><span>▲ ▮ ▉</span></div>
+        <div class="chatfleck"></div>
+        <div class="popup" style="display:flex;gap:12px;align-items:center">
+          <div class="avatar av1 online">D</div>
+          <div style="flex:1;min-width:0">
+            <div class="kopfzeile" style="margin-bottom:3px">
+              <span class="gchip"># Dev-Gruppe</span>
+              <span class="zeit">jetzt</span>
+            </div>
+            <div class="titel">dev3</div>
+            <div class="text">Hey, bist du da?</div>
+          </div>
+          <div class="gelesen">✓</div>
+        </div>
+      </div>
+      <div class="chips" style="margin-top:8px"><span class="chip system">System-Popup</span><span class="chip daten">Daten-Push</span></div>
+    </div>
+
+    <!-- G2: Akzentkante, kompakt zweizeilig -->
+    <div class="entwurf">
+      <span class="tag">G2 — Akzentkante</span>
+      <p class="name">Blaue Kante, Kontext in einer Zeile</p>
+      <p class="beschreibung">Schlanke Karte mit blauer Kante links. Kontext als Mini-Zeile „Dev-Gruppe · dev3", Nachricht darunter, ✓-Kreis rechts. Weniger Höhe als G1, gleiche Funktionen.</p>
+      <div class="handy">
+        <div class="status"><span>20:15</span><span>▲ ▮ ▉</span></div>
+        <div class="chatfleck"></div>
+        <div class="popup" style="display:flex;gap:11px;align-items:center;padding-left:18px">
+          <div class="kante"></div>
+          <div class="avatar av1" style="width:36px;height:36px;font-size:14px">D</div>
+          <div style="flex:1;min-width:0">
+            <div class="kopfzeile" style="margin-bottom:2px">
+              <span class="appname" style="color:#93c5fd;font-weight:700">Dev-Gruppe</span>
+              <span class="appname">· dev3</span>
+              <span class="zeit">jetzt</span>
+            </div>
+            <div class="text" style="color:#e5e7eb">Hey, bist du da?</div>
+          </div>
+          <div class="gelesen klein">✓</div>
+        </div>
+      </div>
+      <div class="chips" style="margin-top:8px"><span class="chip system">System-Popup</span><span class="chip daten">Daten-Push</span></div>
+    </div>
+
+    <!-- G3: Kopfzeile Gruppe, Nachrichtenzeile Absender -->
+    <div class="entwurf">
+      <span class="tag">G3 — Gruppen-Kopfzeile</span>
+      <p class="name">Chat-Name als Kopf, Absender darunter</p>
+      <p class="beschreibung">Die Karte hat eine eigene Kopfzeile mit Gruppen-Avatar + Chat-Namen (wie eine Mini-Chatleiste), darunter Absender + Nachricht und die Aktionsleiste „Gelesen" / „Antworten".</p>
+      <div class="handy">
+        <div class="status"><span>20:15</span><span>▲ ▮ ▉</span></div>
+        <div class="chatfleck"></div>
+        <div class="popup" style="padding:11px 12px">
+          <div style="display:flex;align-items:center;gap:8px;padding-bottom:9px;border-bottom:1px solid rgba(255,255,255,0.07)">
+            <div class="avatar av3" style="width:24px;height:24px;font-size:10.5px;border-radius:8px">D</div>
+            <span class="titel" style="font-size:12.5px">Dev-Gruppe</span>
+            <span class="appname" style="margin-left:auto">Pulse · jetzt</span>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center;margin-top:10px">
+            <div class="avatar av1" style="width:34px;height:34px;font-size:13px">D</div>
+            <div style="flex:1;min-width:0">
+              <div class="titel" style="font-size:12.5px">dev3</div>
+              <div class="text" style="font-size:12.5px">Hey, bist du da?</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px">
+            <div class="aktion lesen" style="margin-top:10px;padding:7px 0">Gelesen ✓</div>
+            <div class="aktion blau" style="margin-top:10px;padding:7px 0">Antworten</div>
+          </div>
+        </div>
+      </div>
+      <div class="chips" style="margin-top:8px"><span class="chip system">System-Popup</span><span class="chip daten">Daten-Push</span></div>
+    </div>
+
+    <!-- G4: Duo-Layout (Gruppe+Absender Avatare versetzt) -->
+    <div class="entwurf">
+      <span class="tag">G4 — Duo-Avatare</span>
+      <p class="name">Gruppe UND Absender als Avatare</p>
+      <p class="beschreibung">Versetzte Avatare: großer Absender, kleiner Gruppen-Badge rechts unten. Kontext-Zeile „Dev-Gruppe — dev3", ✓-Kreis rechts. Zeit unten rechts in der Karte.</p>
+      <div class="handy">
+        <div class="status"><span>20:15</span><span>▲ ▮ ▉</span></div>
+        <div class="chatfleck"></div>
+        <div class="popup" style="display:flex;gap:12px;align-items:center">
+          <div style="position:relative;flex:none;width:46px;height:44px">
+            <div class="avatar av1" style="width:38px;height:38px;font-size:14px">D</div>
+            <div class="avatar av3" style="position:absolute;right:-2px;bottom:-2px;width:19px;height:19px;font-size:8.5px;border:2px solid var(--karte)">D</div>
+          </div>
+          <div style="flex:1;min-width:0">
+            <div class="kopfzeile" style="margin-bottom:2px">
+              <span class="appname" style="color:#93c5fd;font-weight:700">Dev-Gruppe — dev3</span>
+            </div>
+            <div class="text" style="color:#e5e7eb">Hey, bist du da?</div>
+            <div class="kopfzeile" style="margin-top:4px"><span class="appname">Pulse</span><span class="zeit">20:15</span></div>
+          </div>
+          <div class="gelesen klein">✓</div>
+        </div>
+      </div>
+      <div class="chips" style="margin-top:8px"><span class="chip system">System-Popup</span><span class="chip daten">Daten-Push</span></div>
+    </div>
+
+    <!-- G5: In-App-Zeile mit allen Infos -->
+    <div class="entwurf">
+      <span class="tag">G5 — In-App-Zeile</span>
+      <p class="name">Offene App: Gruppe · Name · Text · ✓</p>
+      <p class="beschreibung">Für die offene App: eine Zeile, alles drin — Gruppen-Chip (bei DM: Name allein), Absender, Textanfang, ✓-Kreis rechts zum Gelesen-Markieren ohne den Chat zu öffnen.</p>
+      <div class="handy">
+        <div class="status"><span>20:15</span><span>▲ ▮ ▉</span></div>
+        <div class="chatfleck">
+          <div class="chatzeile" style="top:18px;left:16px;width:38%"></div>
+          <div class="chatzeile" style="top:52px;right:16px;width:52%;background:rgba(59,130,246,0.28)"></div>
+          <div class="chatzeile" style="top:86px;left:16px;width:44%"></div>
+        </div>
+        <div class="zeile">
+          <div class="av av1">D</div>
+          <div class="vorschau"><b style="color:#93c5fd">Dev-Gruppe</b> · <b>dev3</b> — Hey, bist du da?</div>
+          <div class="gelesen klein" style="flex:none">✓</div>
+        </div>
+      </div>
+      <div class="chips" style="margin-top:8px"><span class="chip app">nur bei offener App</span></div>
+    </div>
+
+    <!-- G6: DM-Variante von G1 -->
+    <div class="entwurf">
+      <span class="tag">G6 — G1 privat (DM)</span>
+      <p class="name">Ohne Gruppe: Name allein</p>
+      <p class="beschreibung">G1 im privaten Chat: kein Gruppen-Chip, die Zeit rückt neben den Namen. Zeigt, wie dieselbe Karte ohne Gruppe aussieht — der ✓-Kreis bleibt.</p>
+      <div class="handy">
+        <div class="status"><span>20:15</span><span>▲ ▮ ▉</span></div>
+        <div class="chatfleck"></div>
+        <div class="popup" style="display:flex;gap:12px;align-items:center">
+          <div class="avatar av2 online">K</div>
+          <div style="flex:1;min-width:0">
+            <div class="kopfzeile" style="margin-bottom:3px">
+              <span class="titel">Kuriiko</span>
+              <span class="appname">· Pulse</span>
+              <span class="zeit">jetzt</span>
+            </div>
+            <div class="text">Schau mal das Video an 😄</div>
+          </div>
+          <div class="gelesen">✓</div>
+        </div>
+      </div>
+      <div class="chips" style="margin-top:8px"><span class="chip system">System-Popup</span><span class="chip daten">Daten-Push</span></div>
+    </div>
+
+    <!-- FINAL: G1 ohne Chip/Kreis -->
+    <div class="entwurf">
+      <span class="tag">Final — Gruppe</span>
+      <p class="name">G1 final: kein Chip, kein ✓-Kreis</p>
+      <p class="beschreibung">Avatar links, Gruppenname + Absender in der Titelzeile, „Pulse" oben rechts, Zeit unten rechts. Nach unten aufziehen → volle Nachricht + „Gelesen"-Kasten in App-Blau.</p>
+      <div class="handy">
+        <div class="status"><span>20:15</span><span>▲ ▮ ▉</span></div>
+        <div class="chatfleck"></div>
+        <div class="popup" style="display:flex;gap:12px;align-items:flex-start">
+          <div class="avatar av1 online">D</div>
+          <div style="flex:1;min-width:0">
+            <div class="kopfzeile" style="margin-bottom:3px">
+              <span class="titel">Dev-Gruppe · dev3</span>
+              <span class="appname" style="margin-left:auto">Pulse</span>
+            </div>
+            <div class="text">Hey, bist du da? Wir wollen gleich mit dem Stream…</div>
+            <div class="kopfzeile" style="margin-top:6px"><span class="appname">Nachricht aufziehen für „Gelesen"</span><span class="zeit">20:15</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="chips" style="margin-top:8px"><span class="chip system">System-Popup</span><span class="chip daten">Daten-Push</span></div>
+    </div>
+
+    <!-- FINAL: aufgezogen -->
+    <div class="entwurf">
+      <span class="tag">Final — aufgezogen</span>
+      <p class="name">Ausgezogen: blauer „Gelesen"-Kasten</p>
+      <p class="beschreibung">Nach unten gezogen: volle Nachricht und der „Gelesen"-Kasten in App-Blau — antippen markiert die Nachricht gelesen und die Karte verschwindet.</p>
+      <div class="handy">
+        <div class="status"><span>20:15</span><span>▲ ▮ ▉</span></div>
+        <div class="chatfleck"></div>
+        <div class="popup" style="display:flex;gap:12px;align-items:flex-start">
+          <div class="avatar av1 online">D</div>
+          <div style="flex:1;min-width:0">
+            <div class="kopfzeile" style="margin-bottom:3px">
+              <span class="titel">Dev-Gruppe · dev3</span>
+              <span class="appname" style="margin-left:auto">Pulse</span>
+            </div>
+            <div class="text">Hey, bist du da? Wir wollen gleich mit dem Stream anfangen, komm in den Sprachkanal.</div>
+            <div class="aktion blau" style="background:var(--grad)">Gelesen</div>
+            <div class="kopfzeile" style="margin-top:6px"><span class="appname">Pulse</span><span class="zeit">20:15</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="chips" style="margin-top:8px"><span class="chip system">System-Popup</span><span class="chip daten">Daten-Push</span></div>
+    </div>
+
+    <!-- FINAL: DM -->
+    <div class="entwurf">
+      <span class="tag">Final — DM</span>
+      <p class="name">Privat: Name allein</p>
+      <p class="beschreibung">Ohne Gruppe fällt der Gruppenname weg — nur der Name, sonst identisch.</p>
+      <div class="handy">
+        <div class="status"><span>20:15</span><span>▲ ▮ ▉</span></div>
+        <div class="chatfleck"></div>
+        <div class="popup" style="display:flex;gap:12px;align-items:flex-start">
+          <div class="avatar av2 online">K</div>
+          <div style="flex:1;min-width:0">
+            <div class="kopfzeile" style="margin-bottom:3px">
+              <span class="titel">Kuriiko</span>
+              <span class="appname" style="margin-left:auto">Pulse</span>
+            </div>
+            <div class="text">Schau mal das Video an 😄</div>
+            <div class="kopfzeile" style="margin-top:6px"><span class="zeit" style="margin-left:auto">20:15</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="chips" style="margin-top:8px"><span class="chip system">System-Popup</span><span class="chip daten">Daten-Push</span></div>
+    </div>
+
+  </div>
+
+  <p class="hinweis">Das ist der Finalstand — gebaut wird er als MessagingStyle-Karte: „Pulse" und Zeit liefert Android selbst, der blaue „Gelesen"-Kasten ist ein Aktions-Knopf, das Aufziehen die Standard-Entfaltung.</p>
+</body>
+</html>

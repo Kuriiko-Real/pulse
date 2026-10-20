@@ -94,6 +94,28 @@
         <receiver
             android:name=".CallForegroundService$AktionsEmpfaenger"
             android:exported="false" />
+
+        <!-- Die eigene Push-Karte (Nutzerwunsch 2026-10-20, Entwurf G1):
+             Daten-Pushes mit „type=dm" bauen die MessagingStyle-Karte mit
+             „Gelesen"-Aktion. tools:node="replace" VERDRÄNGT den Service des
+             @capacitor-firebase/messaging-Plugins — unser Service leitet
+             alles Nicht-Daten-Pushes unverändert an den Plugin-Pfad weiter
+             (PulseMessagingService), damit die Vordergrund-Weiterleitung ans
+             Web erhalten bleibt. -->
+        <service
+            android:name=".PulseMessagingService"
+            android:exported="false"
+            tools:node="replace">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <!-- Der „Gelesen"-Kasten der Push-Karte: markiert den Kanal gelesen,
+             ohne die App zu öffnen (POST /fcm/gelesen mit dem FCM-Token). -->
+        <receiver
+            android:name=".GelesenEmpfaenger"
+            android:exported="false" />
     </application>
 
     <!-- Permissions -->

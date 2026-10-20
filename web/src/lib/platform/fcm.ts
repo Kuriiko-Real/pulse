@@ -83,11 +83,27 @@ function cloud(): { serverId?: string } {
 
 async function meldeAn(fcm: FcmPlugin): Promise<void> {
   const { token } = await fcm.getToken();
-  await request<void>(
-    '/fcm/token',
-    { method: 'POST', body: { token, geraet_id: pushGeraetId() } },
-    cloud()
-  );
+  try {
+    await request<void>(
+      '/fcm/token',
+      {
+        method: 'POST',
+        // Migration 0108: nur Android-Zeilen bekommen den reinen Daten-Push
+        // (die App baut ihre Karte selbst); iOS bleibt beim notification-Block.
+        body: {
+          token,
+          geraet_id: pushGeraetId(),
+          plattform: isCapacitorAndroid() ? 'android' : 'ios'
+        }
+      },
+      cloud()
+    );
+    // Temporär (Push-Fehlersuche 2026-10-20): Meldung im Logcat sichtbar machen.
+    console.log('[fcm-pruefung] Token-Meldung OK, geraet:', pushGeraetId());
+  } catch (e) {
+    console.log('[fcm-pruefung] Token-Meldung FEHLGESCHLAGEN', e);
+    throw e;
+  }
 }
 
 /**

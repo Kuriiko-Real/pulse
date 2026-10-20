@@ -22,6 +22,8 @@
   import SendHorizontalIcon from '@lucide/svelte/icons/send-horizontal';
   import PauseIcon from '@lucide/svelte/icons/pause';
   import PlayIcon from '@lucide/svelte/icons/play';
+  import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
+  import { startUploadVerschluesselt } from '$lib/attachments/uploadVerschluesselt';
   import { DateiZiehZone } from '$lib/attachments/dateiZiehen.svelte';
   import type { MessageInputProps } from './composer/messageInputProps';
   import { guilds } from '$lib/stores/guilds.svelte';
@@ -245,6 +247,9 @@
   let vorschau = $state<{ datei: File; url: string; dauer: number } | null>(null);
   let vorschauSpielt = $state(false);
   let vorschauPosition = $state(0);
+  /** Wahr, während die Vorschau-Sprachnachricht hochgeladen wird — die
+   *  Vorschau bleibt stehen (Spinner am Senden-Knopf), bis sie raus ist. */
+  let sprachSendeLaeuft = $state(false);
   // Nicht-reaktiv: das Audio-Element selbst, nur seine Lage wird angezeigt.
   let vorschauAudio: HTMLAudioElement | null = null;
 
@@ -274,6 +279,7 @@
   }
 
   function vorschauVerwerfen(): void {
+    if (sprachSendeLaeuft) return; // while sending, nothing can be thrown away
     vorschauAudio?.pause();
     vorschauAudio = null;
     if (vorschau) URL.revokeObjectURL(vorschau.url);
@@ -282,16 +288,49 @@
     vorschauPosition = 0;
   }
 
-  function vorschauSenden(): void {
-    if (!vorschau) return;
-    vorschauAudio?.pause();
-    vorschauAudio = null;
-    addFiles([vorschau.datei]);
-    URL.revokeObjectURL(vorschau.url);
-    vorschau = null;
-    vorschauSpielt = false;
-    vorschauPosition = 0;
-    fire();
+  /** Sprachnachricht DIREKT raus (Nutzerwunsch 2026-10-20): hochgeladen und
+   *  onSend — OHNE den Umweg addFiles + fire(). Der Umweg sprang still ab,
+   *  weil fire() bei laufendem Upload (sendDisabled/laeuftNoch) zurücktritt:
+   *  die Datei poppte in die Leiste und man musste ein zweites Mal drücken.
+   *  Schlägt der Upload fehl, wandert die Datei in die Anhang-Leiste — dort
+   *  sitzen die bekannten Fehler-Kacheln mit erneut versuchen. */
+  async function vorschauSenden(): Promise<void> {
+    if (!vorschau || sprachSendeLaeuft || !channelId) return;
+    sprachSendeLaeuft = true;
+    const datei = vorschau.datei;
+    try {
+      vorschauAudio?.pause();
+      vorschauSpielt = false;
+      const ladung = startUploadVerschluesselt(channelId, datei, () => {});
+      await new Promise<void>((resolve) => {
+        const uhr = setInterval(() => {
+          if (ladung.row.state === 'done' || ladung.row.state === 'error') {
+            clearInterval(uhr);
+            resolve();
+          }
+        }, 200);
+      });
+      if (ladung.row.state === 'error' || !ladung.row.attachmentId || !ladung.row.anhang) {
+        // Fehler-Kachel mit erneut versuchen in der Leiste — wie bei jedem
+        // anderen Anhang auch.
+        addFiles([datei]);
+        return;
+      }
+      const wert = expandShortcodes(text).trim();
+      const markupValue = mentionOverlay?.toMarkup(wert) ?? wert;
+      onSend(markupValue, [ladung.row.attachmentId], [ladung.row.anhang]);
+      haptikTicken(); // Abgang zählt als Erfolg
+      nachErfolgreichemSenden();
+      text = '';
+      mentionOverlay?.clear();
+      // Aufräumen VOR dem finally (vorschauVerwerfen sperrt während des
+      // Sendens): URL freigeben + Vorschau zu.
+      if (vorschau) URL.revokeObjectURL(vorschau.url);
+      vorschau = null;
+      vorschauPosition = 0;
+    } finally {
+      sprachSendeLaeuft = false;
+    }
   }
 
   const sekundenAlsZeit = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -445,15 +484,20 @@
         {m.message_input_drop_files_hint()}
       </div>
     {/if}
-    <ComposerAnhaenge
-      aktiv={attachmentsEnabled}
-      handy={viewport.istHandy}
-      {channelId}
-      accept={attachmentAccept}
-      {aufnahme}
-      onDateien={addFiles}
-      {onSend}
-    />
+    <!-- Während der Sprachaufnahme UND in der Vorschau danach: der ganze
+         Kasten gehört der Leiste — die Büroklammer links verschwindet
+         (Nutzerwunsch 2026-10-19/20). -->
+    {#if !(viewport.istHandy && (aufnahme.lauf || vorschau))}
+      <ComposerAnhaenge
+        aktiv={attachmentsEnabled}
+        handy={viewport.istHandy}
+        {channelId}
+        accept={attachmentAccept}
+        {aufnahme}
+        onDateien={addFiles}
+        {onSend}
+      />
+    {/if}
     <!-- `min-h-*` + `py-*` in zwei Grössen: Der Kasten ist damit jeweils so hoch
          wie die Knöpfe daneben und führt seine Zeile selbst mittig — 44px auf dem
          Handy (`size-11`-Knöpfe: 24px Zeilenhöhe + 2x10px Abstand), 36px ab
@@ -515,8 +559,9 @@
       <div class="flex min-h-11 w-full items-center gap-2" data-testid="sprachvorschau">
         <button
           type="button"
-          class="text-error flex size-9 shrink-0 items-center justify-center rounded-full hover:bg-bg-hover"
+          class="text-error flex size-9 shrink-0 items-center justify-center rounded-full hover:bg-bg-hover disabled:opacity-60"
           onclick={vorschauVerwerfen}
+          disabled={sprachSendeLaeuft}
           aria-label={m.message_input_recording_discard()}
           data-testid="sprachvorschau-verwerfen"
         >
@@ -524,8 +569,9 @@
         </button>
         <button
           type="button"
-          class="text-primary flex size-10 shrink-0 items-center justify-center rounded-full bg-bg-input"
+          class="text-primary flex size-10 shrink-0 items-center justify-center rounded-full bg-bg-input disabled:opacity-60"
           onclick={vorschauUmschalten}
+          disabled={sprachSendeLaeuft}
           aria-label={vorschauSpielt ? m.message_input_recording_pause() : m.message_input_recording_play()}
           data-testid="sprachvorschau-play"
         >
@@ -546,12 +592,17 @@
         </span>
         <button
           type="button"
-          class="text-primary hover:bg-bg-hover flex size-9 shrink-0 items-center justify-center rounded-full"
-          onclick={vorschauSenden}
+          class="text-primary hover:bg-bg-hover flex size-9 shrink-0 items-center justify-center rounded-full disabled:opacity-60"
+          onclick={() => void vorschauSenden()}
+          disabled={sprachSendeLaeuft}
           aria-label={m.kamera_senden()}
           data-testid="sprachvorschau-senden"
         >
-          <SendHorizontalIcon class="size-5" />
+          {#if sprachSendeLaeuft}
+            <LoaderCircleIcon class="size-5 animate-spin" />
+          {:else}
+            <SendHorizontalIcon class="size-5" />
+          {/if}
         </button>
       </div>
     {:else}

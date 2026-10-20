@@ -34,6 +34,10 @@ export interface LaufendeAufnahme {
   gestartetAm: number;
   teile: Blob[];
   wecker: ReturnType<typeof setTimeout>;
+  /** Pausiert seit (ms-Epoche) oder null = läuft. Der Start verschiebt sich
+   *  beim Fortsetzen um die Pausenzeit — die Dauer-Rechnung bleibt dann
+   *  schlicht (jetzt − gestartetAm). */
+  pausiertAb: number | null;
   /** Stoppt die Aufnahme — derselbe Pfad für Loslassen und 300-s-Wecker. */
   stoppen: () => void;
 }
@@ -51,6 +55,7 @@ export async function starteAufnahme(): Promise<LaufendeAufnahme> {
     gestartetAm: Date.now(),
     teile: [],
     wecker: setTimeout(() => lauf.stoppen(), AUFGABE_MAX_SEKUNDEN * 1000),
+    pausiertAb: null,
     stoppen: () => {
       if (lauf.recorder.state !== 'inactive') lauf.recorder.stop();
     }
@@ -62,12 +67,32 @@ export async function starteAufnahme(): Promise<LaufendeAufnahme> {
   return lauf;
 }
 
+/** Pausiert — der Recorder sammelt nicht, der 300-s-Wecker ruht (die
+ *  Obergrenze gilt für die AUFNAHMEZEIT, nicht fürs Telefonieren daneben). */
+export function pausiereAufnahme(lauf: LaufendeAufnahme): void {
+  if (lauf.pausiertAb !== null || lauf.recorder.state !== 'recording') return;
+  lauf.recorder.pause();
+  lauf.pausiertAb = Date.now();
+  clearTimeout(lauf.wecker);
+}
+
+/** Setzt fort — der Start verschiebt sich um die Pausenzeit, sodass die
+ *  Dauer-Rechnung in `beendeAufnahme` unverändert stimmt. */
+export function resumiereAufnahme(lauf: LaufendeAufnahme): void {
+  if (lauf.pausiertAb === null) return;
+  lauf.gestartetAm += Date.now() - lauf.pausiertAb;
+  lauf.pausiertAb = null;
+  lauf.wecker = setTimeout(() => lauf.stoppen(), AUFGABE_MAX_SEKUNDEN * 1000);
+  if (lauf.recorder.state === 'paused') lauf.recorder.resume();
+}
+
 /** Stoppt und liefert die fertige Datei — `null`, wenn nichts Brauchbares
  *  aufgezeichnet wurde (sofortiges Loslassen, abgebrochener Recorder). */
 export function beendeAufnahme(lauf: LaufendeAufnahme): Promise<File | null> {
   clearTimeout(lauf.wecker);
   const mime = audioMimeBereinigen(lauf.recorder.mimeType);
-  const gestartet = lauf.gestartetAm;
+  // Pausenzeit rausrechnen, falls im pausierten Zustand beendet wurde.
+  const gestartet = lauf.gestartetAm + (lauf.pausiertAb !== null ? Date.now() - lauf.pausiertAb : 0);
   return new Promise((resolve) => {
     lauf.recorder.onstop = () => {
       lauf.stream.getTracks().forEach((t) => t.stop());

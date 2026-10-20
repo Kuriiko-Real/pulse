@@ -81,6 +81,9 @@ export class SprachAufnahme {
     }
     try {
       this.lauf = await starteAufnahme();
+      // Sauberer Start: eine evtl. hängengebliebene Pause der VORAUFNAHME
+      // zurücksetzen (sonst zeigt der Pause-Knopf „Weiter" und tut nichts).
+      this.pausiert = false;
     } catch (e) {
       // iOS: eine abgelehnte Erlaubnis lässt sich nur in den Einstellungen
       // umkehren — den Weg nennen statt nur „nicht verfügbar".

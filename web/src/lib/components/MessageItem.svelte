@@ -301,8 +301,9 @@
     {:else}
       <!-- Beizeile UNTER dem Medium (WhatsApp-Prinzip): bei Medien steht der
            Text direkt drunter in derselben Blase; bei reinen Textnachrichten
-           ändert die Reihenfolge nichts (keine Anhänge → kein Block). -->
-      <MessageAttachments {attachments} />
+           ändert die Reihenfolge nichts (keine Anhänge → kein Block).
+           autorName/zeit: für die Kopf-/Zeitzeile im Medien-Betrachter. -->
+      <MessageAttachments {attachments} autorName={authorName} zeit={time} />
       {#if message.content && !isInviteOnly}
         <div bind:this={inhalt} class="text-text-base break-words text-[15px]" data-testid="message-content">
           {@html html}

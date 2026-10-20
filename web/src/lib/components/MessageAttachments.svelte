@@ -2,7 +2,7 @@
   Renders the attachments block under a message's content.
 
   Type-driven dispatch:
-   - image/*   → AutoRefreshImage clickable → Lightbox
+   - image/*   → AutoRefreshImage clickable → Medien-Betrachter
    - video/*   → native <video controls>
    - audio/*   → native <audio controls>
    - application/pdf → embed-card (link out, no inline pdf — most browsers'
@@ -10,7 +10,7 @@
    - everything else → download-card with filename + size + icon
 
   Sizes are capped via CSS — a giant screenshot doesn't blow up the
-  message column. The Lightbox is the route to actual-size viewing.
+  message column. The Medien-Betrachter is the route to actual-size viewing.
 
   **Verschluesselte Anhaenge (Etappe E):** fuer sie kann eine direkte Adresse
   prinzipiell nicht funktionieren — was im Objektspeicher liegt, ist
@@ -31,7 +31,6 @@
 <script lang="ts">
   import type { Attachment } from '$lib/api/types';
   import AutoRefreshImage from './AutoRefreshImage.svelte';
-  import Lightbox from './Lightbox.svelte';
   import AnhangLadeknopf from './AnhangLadeknopf.svelte';
   import AudioNachricht from './message/AudioNachricht.svelte';
   import FileIcon from '@lucide/svelte/icons/file';
@@ -53,8 +52,19 @@ import { Portal } from 'bits-ui';
   import { formatBytes } from '$lib/utils/formatBytes';
   import { istAnhangAbgelaufenFehler } from '$lib/krypto/anhangAbgelaufen';
   import { isIosWebKit } from '$lib/platform/runtime';
+  import { galerieMerken, galerieVergessen, galerieHolen, type GalerieEintrag } from './medienGalerie';
 
-  let { attachments }: { attachments: Attachment[] } = $props();
+  let {
+    attachments,
+    autorName = '',
+    zeit = ''
+  }: {
+    attachments: Attachment[];
+    /** Für den Medien-Betrachter (Kopfzeile): Absendername + Uhrzeit der
+     *  Nachricht, zu der diese Anhänge gehören. */
+    autorName?: string;
+    zeit?: string;
+  } = $props();
 
   /** Poster für Video-Kacheln: das beim Upload mitgelieferte Vorschaubild
    *  (lokale Bytes) als Objekt-URL — ein <img> steht sofort, auch wenn die
@@ -98,8 +108,31 @@ import { Portal } from 'bits-ui';
     }
   });
 
-  let lightboxAttachment = $state<Attachment | null>(null);
-  let lightboxOpen = $state(false);
+  /** Medien-Register für den chatweiten Betrachter: jedes gemountete Foto/
+   *  Video meldet sich mit Autor + Uhrzeit; der Betrachter sammelt die
+   *  `data-galerie-id`-Knoten im DOM und schlägt sie hier nach. */
+  $effect(() => {
+    for (const a of attachments) {
+      const k = kind(a.mime);
+      if (k !== 'image' && k !== 'video') continue;
+      const eintrag: GalerieEintrag = {
+        id: a.id,
+        video: k === 'video',
+        // Video: die entschlüsselte Quelle (leert, solange sie lädt — solche
+        // Einträge überspringt der Betrachter). Foto: die VOLLAUFLÖSUNG
+        // (a.url) — der Betrachter holt sie über AutoRefreshImage, im
+        // Bubble bleibt das kleine Vorschaubild.
+        url: k === 'video' ? (quelle(a) ?? '') : (a.url ?? a.thumb_url ?? ''),
+        anhang: k === 'image' ? a : null,
+        autor: autorName,
+        zeit: zeit
+      };
+      galerieMerken(eintrag);
+    }
+    return () => {
+      for (const a of attachments) galerieVergessen(a.id);
+    };
+  });
 
   /** Objekt-URLs der verschluesselten Nicht-Bild-Anhaenge dieser Nachricht.
    *  `undefined` = laeuft noch, `''` = endgueltig nicht verfuegbar (der
@@ -202,17 +235,14 @@ import { Portal } from 'bits-ui';
     return quellen[a.id] ?? null;
   }
 
-  function openLightbox(a: Attachment) {
-    lightboxAttachment = a;
-    lightboxOpen = true;
-  }
-
-  /** Video-Betrachter (WhatsApp/Telegram-Stil): schwarz, kein nativer
-   *  Media-Player — Tippen startet/pausiert, schmale Spur unten, und
-   *  Wischen (bzw. die Pfeile) blättert durch die Videos DES CHATS. Die
-   *  Galerie wird beim Öffnen aus den sichtbaren Thumbnails gesammelt. */
-  let vollbildUrl = $state<string | null>(null);
-  let galerie: string[] = $state([]);
+  /** Medien-Betrachter (Nutzerwunsch 2026-10-20): FOTOS und VIDEOS im
+   *  Vollbild, Wischen (bzw. die Pfeile) blättert durch ALLE im Chat
+   *  sichtbaren Medien — gesammelt aus den `data-galerie-id`-Knoten, die
+   *  jede Nachrichten-Zeile hinterlässt; Autor + Uhrzeit stehen im
+   *  Register (`medienGalerie.ts`). Kopfzeile zeigt den Absendernamen,
+   *  unten rechts die Versand-Uhrzeit. */
+  let betrachterOffen = $state(false);
+  let galerie: GalerieEintrag[] = $state([]);
   let galerieIndex = $state(0);
   /** Zwei dauerhafte Spieler-Slots (WhatsApp-Trick): das SICHTBARE Video
    *  wird NIE umgeschrieben — der Quellwechsel passiert nur im verdeckten
@@ -233,11 +263,14 @@ import { Portal } from 'bits-ui';
   /** Nutzer hat per Knopf pausiert — der Auto-Start nach einem Slot-Wechsel
    *  darf das nicht überstimmen. */
   let nutzerPausiert = false;
-  /** Bedienelemente (✕, Zähler, Pfeile, Mittel-Knopf, Spur): 2 s ohne
+  /** Bedienelemente (✕, Name, Zähler, Pfeile, Mittel-Knopf, Spur): 2 s ohne
    *  Interaktion → ausblenden (nur bei laufendem Video). Ein Tipp auf den
    *  Bildschirm SCHALTET: sichtbar → weg, weg → zurück. */
   let steuerungSichtbar = $state(true);
   let steuerungWache: ReturnType<typeof setTimeout> | undefined;
+
+  const aktuelleEintrag = $derived(galerie[galerieIndex]);
+  const aktiverIstVideo = $derived(aktuelleEintrag?.video ?? false);
 
   function aktivesVideo(): HTMLVideoElement | undefined {
     return aktiverSlot === 'A' ? spielerA : spielerB;
@@ -250,7 +283,7 @@ import { Portal } from 'bits-ui';
   function steuerungZeigen(): void {
     steuerungSichtbar = true;
     clearTimeout(steuerungWache);
-    if (!aktivesVideo()?.paused) {
+    if (aktiverIstVideo && !aktivesVideo()?.paused) {
       steuerungWache = setTimeout(() => (steuerungSichtbar = false), 2000);
     }
   }
@@ -283,41 +316,48 @@ import { Portal } from 'bits-ui';
   }
 
   /** Lädt die Nachbar-URL in den FREIEN Slot (verdeckt — dort kann nie
-   *  etwas Graues sichtbar werden), damit der nächste Wechsel instant ist. */
+   *  etwas Graues sichtbar werden), damit der nächste Wechsel instant ist.
+   *  Nur Video-Nachbarn — Fotos sind im Betrachter einfache <img>-Seiten. */
   function nachladen(richtung: number): void {
     const ziel = galerieIndex + richtung;
     if (ziel < 0 || ziel >= galerie.length) return;
+    const eintrag = galerie[ziel];
+    if (!eintrag.video) return;
     if (aktiverSlot === 'A') {
-      if (urlB !== galerie[ziel]) {
-        urlB = galerie[ziel];
+      if (urlB !== eintrag.url) {
+        urlB = eintrag.url;
         bereitB = false;
       }
-    } else if (urlA !== galerie[ziel]) {
-      urlA = galerie[ziel];
+    } else if (urlA !== eintrag.url) {
+      urlA = eintrag.url;
       bereitA = false;
     }
   }
 
-  function oeffneVollbild(url: string): void {
-    const nacktesVideo = url.split('#')[0];
-    galerie = [
-      ...new Set(
-        [...document.querySelectorAll('[data-testid="attachment-video-thumb"] video')]
-          .map((v) => v.getAttribute('src')?.split('#')[0] ?? '')
-          .filter((s) => s !== '')
-      )
-    ];
-    galerieIndex = Math.max(0, galerie.indexOf(nacktesVideo));
-    urlA = nacktesVideo;
+  function oeffneBetrachter(vonId: string): void {
+    const geklickt = galerieHolen(vonId);
+    if (!geklickt) return;
+    // Chatweite Galerie: alle gemeldeten Medien in DOM-Reihenfolge —
+    // Videos ohne fertige Quelle (lädt noch) überspringen.
+    galerie = [...document.querySelectorAll('[data-galerie-id]')]
+      .map((el) => galerieHolen(el.getAttribute('data-galerie-id') ?? ''))
+      .filter((e): e is GalerieEintrag => !!e && (e.anhang !== null || e.url !== ''));
+    const index = galerie.findIndex((e) => e.id === vonId);
+    galerieIndex = Math.max(0, index);
+    urlA = null;
     bereitA = false;
     urlB = null;
     bereitB = false;
     aktiverSlot = 'A';
     nutzerPausiert = false;
-    vollbildUrl = nacktesVideo;
+    if (geklickt.video) {
+      urlA = geklickt.url;
+      bereitA = false;
+    }
     slideLaeuft = false;
     clearTimeout(slideWache);
     steuerungZeigen();
+    betrachterOffen = true;
   }
 
   async function galerieWechsel(richtung: number): Promise<void> {
@@ -325,37 +365,51 @@ import { Portal } from 'bits-ui';
     if (ziel < 0 || ziel >= galerie.length || wechselLaeuft) return;
     wechselLaeuft = true;
     try {
-      const neueUrl = galerie[ziel];
-      const naechster: 'A' | 'B' = aktiverSlot === 'A' ? 'B' : 'A';
-      const el = naechster === 'A' ? spielerA : spielerB;
-      if (!el) return;
+      const eintrag = galerie[ziel];
       slideRichtung = richtung >= 0 ? 1 : -1;
       steuerungZeigen();
-      // Slot ggf. laden/awaiten — passiert VERDECKT, das Sichtbare steht
-      // einfach noch auf dem alten (bereits dekodierten) Bild.
-      const slotUrl = naechster === 'A' ? urlA : urlB;
-      const slotBereit = naechster === 'A' ? bereitA : bereitB;
-      if (slotUrl !== neueUrl || !slotBereit) {
-        if (naechster === 'A') {
-          urlA = neueUrl;
-          bereitA = false;
-        } else {
-          urlB = neueUrl;
-          bereitB = false;
+      // Videos: Slot ggf. laden/awaiten — passiert VERDECKT, das Sichtbare
+      // steht einfach noch auf dem alten (bereits dekodierten) Bild.
+      if (eintrag.video) {
+        const naechster: 'A' | 'B' = aktiverSlot === 'A' ? 'B' : 'A';
+        const el = naechster === 'A' ? spielerA : spielerB;
+        if (!el) return;
+        const slotUrl = naechster === 'A' ? urlA : urlB;
+        const slotBereit = naechster === 'A' ? bereitA : bereitB;
+        if (slotUrl !== eintrag.url || !slotBereit) {
+          if (naechster === 'A') {
+            urlA = eintrag.url;
+            bereitA = false;
+          } else {
+            urlB = eintrag.url;
+            bereitB = false;
+          }
+          await warteAufFrame(el);
         }
-        await warteAufFrame(el);
+        aktivesVideo()?.pause();
+        nutzerPausiert = false;
+        aktiverSlot = naechster;
+        spielerPosition = 0;
+        spielerDauer = el.duration || 0;
+        slideLaeuft = true;
+        clearTimeout(slideWache);
+        slideWache = setTimeout(() => (slideLaeuft = false), 400);
+        void el.play().catch(() => {});
+        nachladen(1);
+      } else {
+        // Foto: laufendes Video anhalten, Index schieben, gleiche Slide-
+        // Animation über Schwarz (das <img> steht sofort — Thumb gecacht).
+        aktivesVideo()?.pause();
+        nutzerPausiert = false;
+        spielerLaeuft = false;
+        slideLaeuft = true;
+        clearTimeout(slideWache);
+        slideWache = setTimeout(() => (slideLaeuft = false), 400);
+        // Die VIDEO-Nachbarn vorladen, falls der nächste Wisch eines trifft.
+        nachladen(1);
+        nachladen(-1);
       }
-      aktivesVideo()?.pause();
-      nutzerPausiert = false;
-      aktiverSlot = naechster;
       galerieIndex = ziel;
-      spielerPosition = 0;
-      spielerDauer = el.duration || 0;
-      slideLaeuft = true;
-      clearTimeout(slideWache);
-      slideWache = setTimeout(() => (slideLaeuft = false), 400);
-      void el.play().catch(() => {});
-      nachladen(1);
     } finally {
       wechselLaeuft = false;
     }
@@ -401,7 +455,7 @@ import { Portal } from 'bits-ui';
   }
 
   function taste(e: KeyboardEvent): void {
-    if (!vollbildUrl) return;
+    if (!betrachterOffen) return;
     if (e.key === 'ArrowRight') galerieWechsel(1);
     else if (e.key === 'ArrowLeft') galerieWechsel(-1);
     else if (e.key === 'Escape') schliesseVollbild();
@@ -420,7 +474,7 @@ import { Portal } from 'bits-ui';
         el.load();
       }
     }
-    vollbildUrl = null;
+    betrachterOffen = false;
   }
 
   function kind(mime: string | null): 'image' | 'video' | 'audio' | 'pdf' | 'other' {
@@ -453,10 +507,11 @@ import { Portal } from 'bits-ui';
         {@const box = reserveBox(a)}
         <button
           type="button"
-          class="block max-h-96 w-fit max-w-[min(28rem,100%)] cursor-zoom-in overflow-hidden rounded-xl border border-border focus:outline-none focus:ring-2 focus:ring-primary"
+          class="block max-h-96 w-fit max-w-[min(28rem,100%)] cursor-zoom-in overflow-hidden rounded-xl border border-border focus:outline-none focus:ring-2 focus:ring-primary handy:max-h-64 handy:max-w-[min(17rem,76%)]"
           style={box}
-          onclick={() => openLightbox(a)}
+          onclick={() => oeffneBetrachter(a.id)}
           data-testid="attachment-image"
+          data-galerie-id={a.id}
           aria-label={m.message_attachments_open_image({ filename: a.filename ?? m.message_attachments_unnamed() })}
         >
           <AutoRefreshImage
@@ -485,10 +540,11 @@ import { Portal } from 'bits-ui';
              den echten Player im Vollbild-Overlay. -->
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div
-          class="relative w-72 max-w-full cursor-pointer overflow-hidden rounded-xl border border-border"
+          class="relative w-72 max-w-full cursor-pointer overflow-hidden rounded-xl border border-border handy:w-60"
           style="aspect-ratio: 16 / 9;"
-          onclick={() => quelleVideo && oeffneVollbild(quelleVideo)}
+          onclick={() => quelleVideo && oeffneBetrachter(a.id)}
           data-testid="attachment-video-thumb"
+          data-galerie-id={a.id}
         >
           {#if quelleVideo}
             <!-- Mit Vorschaubild: ein <img> steht sofort und überlebt das
@@ -589,22 +645,12 @@ import { Portal } from 'bits-ui';
   </div>
 {/if}
 
-{#if lightboxAttachment}
-  <Lightbox
-    bind:open={lightboxOpen}
-    attachmentId={lightboxAttachment.id}
-    src={lightboxAttachment.url}
-    alt={lightboxAttachment.filename ?? ''}
-    filename={lightboxAttachment.filename}
-    anhang={lightboxAttachment.verschluesselt ? lightboxAttachment : null}
-  />
-{/if}
-
-{#if vollbildUrl}
-  <!-- Video-Betrachter (WhatsApp/Telegram-Stil): schwarz, ohne native
-       Steuerleiste. Tippen aufs Bild schaltet die Steuerung um (2 s Ruhe
-       blendet sie aus — nur bei laufendem Video), Start/Pause nur über den
-       Mittel-Knopf, Wischen/Pfeile blättern. Schließen: ✕ oder Esc.
+{#if betrachterOffen}
+  <!-- Medien-Betrachter (WhatsApp/Telegram-Stil): schwarz, Fotos UND
+       Videos des Chats als wischi-wisch-Galerie. Oben ✕ + Absendername
+       (+ Zähler), unten rechts die Versand-Uhrzeit. Videos mit
+       Start/Pause-Knopf und schmaler Spur — Tippen aufs Bild schaltet die
+       Steuerung um (2 s Ruhe blendet sie aus — nur bei laufendem Video).
        IM PORTAL: unter dem Swipe-Gesten-Vorfahren (transform!) würde sonst
        selbst `fixed inset-0` eingeklemmt. -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -620,25 +666,36 @@ import { Portal } from 'bits-ui';
       data-testid="attachment-video-fullscreen"
       data-edge-swipe-aus
     >
-      <!-- Kopf mit Verlauf: schließen + Galerie-Zähler -->
+      <!-- Kopf mit Verlauf: schließen + Absendername + Galerie-Zähler -->
       <div
-        class="relative z-10 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent p-4 pb-8 ios:pt-[max(1rem,var(--safe-top))] ios:pl-[max(1rem,var(--safe-left))] ios:pr-[max(1rem,var(--safe-right))] transition-opacity duration-300 {steuerungSichtbar
+        class="relative z-10 flex items-center gap-3 bg-gradient-to-b from-black/80 to-transparent p-4 pb-8 ios:pt-[max(1rem,var(--safe-top))] ios:pl-[max(1rem,var(--safe-left))] ios:pr-[max(1rem,var(--safe-right))] transition-opacity duration-300 {steuerungSichtbar
           ? 'opacity-100'
           : 'pointer-events-none opacity-0'}"
         data-testid="attachment-fullscreen-header"
       >
       <button
         type="button"
-        class="flex size-11 items-center justify-center rounded-full border border-white/10 bg-black/40 text-white backdrop-blur-md transition-transform active:scale-90"
+        class="flex size-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-black/40 text-white backdrop-blur-md transition-transform active:scale-90"
         onclick={schliesseVollbild}
         aria-label={m.lightbox_close()}
         data-testid="attachment-video-fullscreen-close"
       >
         <XIcon class="size-5" />
       </button>
+      <!-- Absendername der angezeigten Medien (Nutzerwunsch 2026-10-20). -->
+      {#if aktuelleEintrag?.autor}
+        <span
+          class="min-w-0 flex-1 truncate text-sm font-semibold text-white"
+          data-testid="attachment-fullscreen-autor"
+        >
+          {aktuelleEintrag.autor}
+        </span>
+      {:else}
+        <span class="min-w-0 flex-1"></span>
+      {/if}
       {#if galerie.length > 1}
         <span
-          class="rounded-full border border-white/10 bg-black/40 px-3 py-1 text-xs text-white/90 tabular-nums backdrop-blur-md"
+          class="shrink-0 rounded-full border border-white/10 bg-black/40 px-3 py-1 text-xs text-white/90 tabular-nums backdrop-blur-md"
           data-testid="attachment-fullscreen-counter"
         >
           {galerieIndex + 1} / {galerie.length}
@@ -646,11 +703,8 @@ import { Portal } from 'bits-ui';
       {/if}
     </div>
 
-    <!-- Video mittig — ZWEI dauerhafte Slots: das sichtbare Video wird nie
-         umgeschrieben (dort malt der WebView sonst sein graues Kästchen),
-         geladen wird immer verdeckt im anderen Slot, der nach Frame-Ready
-         übernimmt. Bewusst KEIN Tap-Toggle auf der Fläche — Start/Pause
-         läuft ausschließlich über den Knopf in der Mitte. -->
+    <!-- Mittig — Fotos als Vollbild-<img> (AutoRefreshImage holt die
+         VOLLAUFLÖSUNG, auch verschlüsselt), Videos über die zwei Slots. -->
     <div class="relative flex flex-1 items-center justify-center overflow-hidden">
       <div
         class="relative flex size-full items-center justify-center {slideLaeuft
@@ -660,6 +714,15 @@ import { Portal } from 'bits-ui';
           : ''}"
         onanimationend={() => (slideLaeuft = false)}
       >
+        {#if aktuelleEintrag && !aktuelleEintrag.video}
+          <AutoRefreshImage
+            attachmentId={aktuelleEintrag.anhang?.id ?? aktuelleEintrag.id}
+            src={aktuelleEintrag.url}
+            alt=""
+            anhang={aktuelleEintrag.anhang}
+            class="max-h-full max-w-full object-contain"
+          />
+        {/if}
         <!-- svelte-ignore a11y_media_has_caption -->
         <video
           bind:this={spielerA}
@@ -707,9 +770,9 @@ import { Portal } from 'bits-ui';
           }}
         ></video>
       </div>
-      {#if !aktiverBereit()}
+      {#if aktiverIstVideo && !aktiverBereit()}
         <LoaderCircleIcon class="absolute size-9 animate-spin text-white/80" />
-      {:else}
+      {:else if aktiverIstVideo}
         <!-- Der Mittel-Knopf ist der EINZIGE Play/Pause-Schalter. -->
         <button
           type="button"
@@ -763,34 +826,48 @@ import { Portal } from 'bits-ui';
           <ChevronRightIcon class="size-6" />
         </button>
       {/if}
+      <!-- Versand-Uhrzeit unten rechts (Nutzerwunsch 2026-10-20) — immer
+           sichtbar, mit Schatten lesbar auf hellem Bild. -->
+      {#if aktuelleEintrag?.zeit}
+        <span
+          class="absolute right-4 bottom-4 z-10 text-xs font-medium text-white/90 tabular-nums drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]"
+          data-testid="attachment-fullscreen-zeit"
+        >
+          {aktuelleEintrag.zeit}
+        </span>
+      {/if}
     </div>
 
-    <!-- Schmale Spurliste unten mit Verlauf -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div
-      class="relative z-10 flex items-center gap-3 bg-gradient-to-t from-black/80 to-transparent px-4 pb-5 pt-8 ios:pb-[max(1.25rem,var(--safe-bottom))] text-xs text-white/80 tabular-nums transition-opacity duration-300 {steuerungSichtbar
-        ? 'opacity-100'
-        : 'pointer-events-none opacity-0'}"
-      data-testid="attachment-fullscreen-controls"
-      onclick={(e) => e.stopPropagation()}
-    >
-      <span>{formatiereDauer(spielerPosition)}</span>
-      <input
-        type="range"
-        min="0"
-        max={spielerDauer || 0.1}
-        step="0.1"
-        value={spielerPosition}
+    <!-- Schmale Spurliste unten — nur bei Videos. -->
+    {#if aktiverIstVideo}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div
+        class="relative z-10 flex items-center gap-3 bg-gradient-to-t from-black/80 to-transparent px-4 pb-5 pt-8 ios:pb-[max(1.25rem,var(--safe-bottom))] text-xs text-white/80 tabular-nums transition-opacity duration-300 {steuerungSichtbar
+          ? 'opacity-100'
+          : 'pointer-events-none opacity-0'}"
+        data-testid="attachment-fullscreen-controls"
+        onclick={(e) => e.stopPropagation()}
+      >
+        <span>{formatiereDauer(spielerPosition)}</span>
+        <input
+          type="range"
+          min="0"
+          max={spielerDauer || 0.1}
+          step="0.1"
+          value={spielerPosition}
           oninput={(e) => {
             const el = aktivesVideo();
             if (el) el.currentTime = Number(e.currentTarget.value);
           }}
-        class="h-1.5 flex-1 cursor-pointer accent-white/90"
-        aria-label={m.attachment_fullscreen_seek()}
-        data-testid="attachment-fullscreen-seek"
-      />
-      <span>{formatiereDauer(spielerDauer)}</span>
-    </div>
+          class="h-1.5 flex-1 cursor-pointer accent-white/90"
+          aria-label={m.attachment_fullscreen_seek()}
+          data-testid="attachment-fullscreen-seek"
+        />
+        <span>{formatiereDauer(spielerDauer)}</span>
+      </div>
+    {:else}
+      <div class="h-4 ios:h-[max(1rem,var(--safe-bottom))]"></div>
+    {/if}
   </div>
 </Portal>
 {/if}

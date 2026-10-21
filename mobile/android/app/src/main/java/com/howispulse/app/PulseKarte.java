@@ -26,7 +26,7 @@ import java.util.Map;
  * Karte öffnet die App.
  *
  * Erreicht wird das über einen reinen DATEN-Push (Gateway-Seite:
- * {@code _build_dm_data_message}, Migration 0108) — der notification-Block
+ * {@code _build_dm_data_message}, Migration 0109) — der notification-Block
  * des Systems könnte keine dieser Angaben zeigen.
  */
 final class PulseKarte {

@@ -14,7 +14,7 @@ sofort bei ``POST /fcm/token`` (Feld ``plattform``); alte Zeilen bleiben
 ``NULL`` und fahren im bisherigen notification-Block weiter (sichere
 Richtung: bestehende iPhones verlieren nichts).
 
-Revision ID: 0108_fcm_plattform
+Revision ID: 0109_fcm_plattform
 Revises: 0107_gruppen_rollen
 Create Date: 2026-10-20 18:00:00.000000+00:00
 """
@@ -24,8 +24,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0108_fcm_plattform"
-down_revision: str | None = "0107_gruppen_rollen"
+revision: str = "0109_fcm_plattform"
+down_revision: str | None = "0108_webpush_kette"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

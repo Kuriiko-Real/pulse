@@ -23,6 +23,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 # it) keep working after the Schritt-2 split. The actual op handlers now
 # import ``SessionLocal`` directly from ``dcc_chat_gateway.db`` in their own
 # modules; tests patch every module that holds a reference.
+from dcc_chat_gateway import presence_schonfrist
 from dcc_chat_gateway.db import SessionLocal  # noqa: F401
 
 # Import for side-effects: each handler in this module registers itself with
@@ -36,6 +37,8 @@ from dcc_chat_gateway.routes import (
     ws_remote_teardown,
     ws_watch,
 )
+from dcc_chat_gateway.routes._deps import parse_snowflake_int
+from dcc_chat_gateway.routes.ws_abo_fehler import abo_fehler
 from dcc_chat_gateway.routes.ws_ops_registry import WSOpContext, get_handler
 from dcc_chat_gateway.routes.ws_token_renewal import TokenExpiryWatch
 from dcc_chat_gateway.security import AuthenticatedUser
@@ -178,10 +181,16 @@ async def run_session_op_loop(
                     msg.get("op"),
                     user.id,
                 )
-                try:
-                    await websocket.send_json(
-                        {"op": "error", "code": 5000, "msg": "internal server error"}
+                fehler: dict = {"op": "error", "code": 5000, "msg": "internal server error"}
+                if op == "subscribe":
+                    # Mit Bezug, damit der Klient genau diesen Kanal neu
+                    # abonniert (``ws_abo_fehler.py``).
+                    cid_int = parse_snowflake_int(msg.get("channel_id"))
+                    fehler = abo_fehler(
+                        5000, "internal server error", None if cid_int is None else str(cid_int)
                     )
+                try:
+                    await websocket.send_json(fehler)
                 except Exception:  # noqa: BLE001
                     pass
             finally:
@@ -233,13 +242,11 @@ async def run_session_op_loop(
             log.exception("remote cleanup_on_disconnect failed for user=%s", user.id)
         await manager.remove_socket(websocket)
         if manager.user_socket_count(user.id) == 0:
-            try:
-                await manager.broadcast_presence_update(str(user.id), online=False)
-            except Exception:  # noqa: BLE001
-                log.exception(
-                    "broadcast_presence_update(online=False) failed for user=%s",
-                    user.id,
-                )
+            # Mit Schonfrist: ein App-Wechsel am Handy trennt und verbindet
+            # binnen Sekunden neu, und die Freunde sahen das Konto bei jedem
+            # davon flackern (``presence_schonfrist.py``). Nur die Meldung
+            # wartet — der Abbau hier darüber und darunter bleibt sofort.
+            presence_schonfrist.offline_melden(manager, user.id)
         # If this was the user's last open socket, drop their self-mute
         # state. Without this, ``voice:user_state:<id>`` lingers for the
         # full 6h TTL and the user keeps appearing as muted to everyone

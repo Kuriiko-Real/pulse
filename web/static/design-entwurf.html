@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pulse — Chat-Design-Entwürfe</title>
+<style>
+  :root {
+    --wand: linear-gradient(135deg, #0b0b0c 0%, #0d0d0f 25%, #111113 50%, #131315 75%, #161618 100%);
+    --panel: rgba(255,255,255,0.045);
+    --border: rgba(255,255,255,0.08);
+    --text: #f0f1f3;
+    --dim: #9ca3af;
+    --faint: #6b7280;
+    --brand: #3b82f6;
+    --grad: linear-gradient(135deg, #2563eb, #3b82f6);
+    --hover: rgba(255,255,255,0.05);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #0a0a0b; color: var(--text); font-family: ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif; padding: 24px; }
+  h1 { font-size: 22px; margin-bottom: 4px; }
+  .unterzeile { color: var(--dim); font-size: 13px; margin-bottom: 28px; }
+  .raster { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 32px; max-width: 1900px; }
+  .entwurf h2 { font-size: 16px; margin-bottom: 2px; }
+  .entwurf p.beschreibung { color: var(--dim); font-size: 12.5px; line-height: 1.5; margin-bottom: 12px; min-height: 54px; }
+  .tag { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--brand); background: rgba(59,130,246,0.14); border-radius: 99px; padding: 2px 8px; margin-bottom: 8px; }
+  .handy { width: 340px; height: 620px; border-radius: 28px; border: 1px solid var(--border); background: var(--wand); overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 18px 50px rgba(0,0,0,0.55); }
+  .kkopf { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: rgba(20,20,24,0.92); border-bottom: 1px solid var(--border); flex: none; }
+  .kkopf .bild { width: 30px; height: 30px; border-radius: 99px; background: var(--grad); flex: none; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; }
+  .kkopf .name { font-weight: 700; font-size: 14px; }
+  .kkopf .unter { color: var(--faint); font-size: 11px; }
+  .kkopf .zurueck { color: var(--dim); font-size: 18px; margin-right: 2px; }
+  .kkopf .knopf { margin-left: auto; color: var(--dim); font-size: 15px; padding: 4px; }
+  .koerper { flex: 1; overflow-y: auto; padding: 12px 10px; display: flex; flex-direction: column; }
+  .tagpill { align-self: center; background: rgba(255,255,255,0.07); color: var(--dim); font-size: 10.5px; padding: 3px 10px; border-radius: 99px; margin: 6px 0 10px; }
+  .zeile { display: flex; gap: 8px; margin-top: 10px; }
+  .zeile.eigene { flex-direction: row-reverse; }
+  .avatar { width: 30px; height: 30px; border-radius: 99px; flex: none; margin-top: auto; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: white; }
+  .av1 { background: linear-gradient(135deg,#f59e0b,#ef4444); }
+  .av2 { background: linear-gradient(135deg,#10b981,#3b82f6); }
+  .namezeile { font-size: 11.5px; font-weight: 700; margin-bottom: 2px; }
+  .text { font-size: 13.5px; line-height: 1.45; }
+  .zeit { color: var(--faint); font-size: 10px; margin-left: 6px; white-space: nowrap; }
+  .haekchen { color: var(--brand); font-size: 10px; }
+  .eingabe { flex: none; margin: 8px 10px 10px; display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,0.035); border: 1px solid var(--border); border-radius: 22px; padding: 8px 12px; color: var(--faint); font-size: 13px; }
+  .eingabe .senden { margin-left: auto; width: 28px; height: 28px; border-radius: 99px; background: var(--grad); display: flex; align-items: center; justify-content: center; color: white; font-size: 13px; }
+  .ist .namezeile { color: var(--brand); }
+  .a .blase { max-width: 78%; padding: 7px 11px 5px; border-radius: 16px; font-size: 13.5px; line-height: 1.45; }
+  .a .fremd { background: rgba(255,255,255,0.05); border-bottom-left-radius: 4px; }
+  .a .eigen { background: var(--grad); border-bottom-right-radius: 4px; margin-left: auto; color: white; }
+  .a .blase .zeit { float: right; margin: 6px 0 0 8px; opacity: 0.75; }
+  .a .eigen .zeit { color: rgba(255,255,255,0.8); }
+  .a .haekchen { margin-left: 3px; }
+  .b .karte { background: rgba(255,255,255,0.045); border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; margin-top: 12px; max-width: 92%; }
+  .b .karte.eigene { margin-left: auto; background: rgba(59,130,246,0.10); border-color: rgba(59,130,246,0.25); }
+  .b .kopf { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .b .kopf .namezeile { margin: 0; }
+  .c .zeile { border-radius: 10px; padding: 3px 8px; }
+  .c .zeile.hoverbeispiel { background: var(--hover); }
+  .c .luecke { height: 10px; }
+  .d .blase { max-width: 80%; padding: 8px 12px 6px; border-radius: 18px; font-size: 13.5px; line-height: 1.45; background: rgba(255,255,255,0.045); border: 1px solid var(--border); }
+  .d .blase.eigen { background: rgba(59,130,246,0.16); border-color: rgba(59,130,246,0.3); margin-left: auto; }
+  .d .gruppe { margin-top: 14px; }
+</style>
+</head>
+<body>
+  <h1>Pulse — Chat-Design-Entwürfe</h1>
+  <p class="unterzeile">Vier Varianten im bestehenden Farbschema (dunkel, Blau-Akzent). Am Handy erreichst du diese Seite über den aktiven Tunnel: <b>http://localhost:5173/design-entwurf.html</b></p>
+
+  <div class="raster">
+    <div class="entwurf">
+      <span class="tag">Ist-Zustand</span>
+      <h2>Heute: Zeilen ohne Bubble</h2>
+      <p class="beschreibung">Der Gruppen-Chat aktuell: alle Nachrichten als Zeilen links, Name farbig, kein Umschlag. Dient als Vergleichs-Basis.</p>
+      <div class="handy">
+        <div class="kkopf"><span class="zurueck">‹</span><div class="bild">T</div><div><div class="name">Test1</div><div class="unter">3 Mitglieder</div></div><div class="knopf">📞</div></div>
+        <div class="koerper ist">
+          <div class="tagpill">Heute</div>
+          <div class="zeile"><div class="avatar av1">B</div><div><div class="namezeile ist">Br3xX</div><div class="text">Moin, seid ihr da?</div></div></div>
+          <div class="zeile"><div class="avatar av2">K</div><div><div class="namezeile ist">Kuriiko</div><div class="text">Jd, testet gerade was</div></div></div>
+          <div class="zeile" style="justify-content: flex-end;"><div><div class="namezeile ist" style="text-align: right;">dev3</div><div class="text">👍</div></div></div>
+          <div class="zeile"><div class="avatar av1">B</div><div><div class="namezeile ist">Br3xX</div><div class="text">Schaut mal auf den neuen Stand</div></div></div>
+        </div>
+        <div class="eingabe">📎 Nachricht senden <span class="senden">➤</span></div>
+      </div>
+    </div>
+
+    <div class="entwurf">
+      <span class="tag">Entwurf A</span>
+      <h2>Messenger-Bubbles</h2>
+      <p class="beschreibung">WhatsApp/Signal-Gefühl: eigene Nachrichten rechts in der Blau-Gradierung, fremde links in Grau mit Avatar, Zeit im Tropfen, Häkchen am eigenen. Der vertrauteste Look für Handys.</p>
+      <div class="handy">
+        <div class="kkopf"><span class="zurueck">‹</span><div class="bild">T</div><div><div class="name">Test1</div><div class="unter">3 Mitglieder</div></div><div class="knopf">📞</div></div>
+        <div class="koerper a">
+          <div class="tagpill">Heute</div>
+          <div class="zeile"><div class="avatar av1">B</div><div class="blase fremd">Moin, seid ihr da?<span class="zeit">20:14</span></div></div>
+          <div class="zeile"><div class="avatar av2">K</div><div class="blase fremd">Jd, testet gerade was<span class="zeit">20:15</span></div></div>
+          <div class="zeile"><div class="blase eigen">👍<span class="zeit">20:15</span><span class="haekchen">✓✓</span></div></div>
+          <div class="zeile"><div class="avatar av1">B</div><div class="blase fremd">Schaut mal auf den neuen Stand<span class="zeit">20:16</span></div></div>
+        </div>
+        <div class="eingabe">📎 Nachricht senden <span class="senden">➤</span></div>
+      </div>
+    </div>
+
+    <div class="entwurf">
+      <span class="tag">Entwurf B</span>
+      <h2>Karten-Stil</h2>
+      <p class="beschreibung">Jede Nachricht eine schwebende Karte mit Rahmen (eigene blau getönt) — ruhig, technisch, gut für lange Texte und Anhänge. Wirkt erwachsener und luftiger.</p>
+      <div class="handy">
+        <div class="kkopf"><span class="zurueck">‹</span><div class="bild">T</div><div><div class="name">Test1</div><div class="unter">3 Mitglieder</div></div><div class="knopf">📞</div></div>
+        <div class="koerper b">
+          <div class="tagpill">Heute</div>
+          <div class="karte"><div class="kopf"><div class="avatar av1" style="width:22px;height:22px;">B</div><div class="namezeile">Br3xX</div><span class="zeit">20:14</span></div><div class="text">Moin, seid ihr da?</div></div>
+          <div class="karte eigene"><div class="kopf"><div class="avatar av2" style="width:22px;height:22px;">K</div><div class="namezeile">Kuriiko</div><span class="zeit">20:15</span></div><div class="text">Jd, testet gerade was</div></div>
+          <div class="karte"><div class="kopf"><div class="avatar av1" style="width:22px;height:22px;">B</div><div class="namezeile">Br3xX</div><span class="zeit">20:16</span></div><div class="text">Schaut mal auf den neuen Stand</div></div>
+        </div>
+        <div class="eingabe">📎 Nachricht senden <span class="senden">➤</span></div>
+      </div>
+    </div>
+
+    <div class="entwurf">
+      <span class="tag">Entwurf C</span>
+      <h2>Minimal, dicht</h2>
+      <p class="beschreibung">Keine Umschläge: flache Zeilen, farbiger Name, Gruppierung — aufeinanderfolgende Nachrichten eines Autors rücken zusammen. Max Information auf kleinem Raum, für Vielschreiber.</p>
+      <div class="handy">
+        <div class="kkopf"><span class="zurueck">‹</span><div class="bild">T</div><div><div class="name">Test1</div><div class="unter">3 Mitglieder</div></div><div class="knopf">📞</div></div>
+        <div class="koerper c">
+          <div class="tagpill">Heute</div>
+          <div class="zeile"><div class="avatar av1">B</div><div><div class="namezeile">Br3xX</div><div class="text">Moin, seid ihr da?</div></div></div>
+          <div class="zeile"><div class="avatar av2">K</div><div><div class="namezeile">Kuriiko</div><div class="text">Jd, testet gerade was</div></div></div>
+          <div class="zeile eigene" style="flex-direction: row-reverse;"><div style="text-align: right;"><div class="namezeile">dev3</div><div class="text">👍</div></div></div>
+          <div class="luecke"></div>
+          <div class="zeile hoverbeispiel"><div class="avatar av1">B</div><div><div class="namezeile">Br3xX</div><div class="text">Schaut mal auf den neuen Stand</div></div></div>
+        </div>
+        <div class="eingabe">📎 Nachricht senden <span class="senden">➤</span></div>
+      </div>
+    </div>
+
+    <div class="entwurf">
+      <span class="tag">Entwurf D</span>
+      <h2>Soft-Bubbles</h2>
+      <p class="beschreibung">Beide Seiten bekommen eine sehr dezente Blase (eigene blau getönt, fremde neutral) mit mehr Luft zwischen den Gruppen — weicher als A, weniger technisch als B. Ruhe steht im Vordergrund.</p>
+      <div class="handy">
+        <div class="kkopf"><span class="zurueck">‹</span><div class="bild">T</div><div><div class="name">Test1</div><div class="unter">3 Mitglieder</div></div><div class="knopf">📞</div></div>
+        <div class="koerper d">
+          <div class="tagpill">Heute</div>
+          <div class="zeile gruppe"><div class="avatar av1">B</div><div class="blase">Moin, seid ihr da?<span class="zeit">20:14</span></div></div>
+          <div class="zeile gruppe"><div class="avatar av2">K</div><div class="blase">Jd, testet gerade was<span class="zeit">20:15</span></div></div>
+          <div class="zeile eigene gruppe"><div class="blase eigen">👍<span class="zeit">20:15</span><span class="haekchen">✓✓</span></div></div>
+          <div class="zeile gruppe"><div class="avatar av1">B</div><div class="blase">Schaut mal auf den neuen Stand<span class="zeit">20:16</span></div></div>
+        </div>
+        <div class="eingabe">📎 Nachricht senden <span class="senden">➤</span></div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -2,6 +2,49 @@
   "_comment": "Pulse-Changelog. Neuester Eintrag zuerst. Wird beim Update-Reload einmalig als nicht-blockierender Toast unten rechts gezeigt, sobald der User eingeloggt ist (siehe web/src/lib/components/ChangelogGate.svelte + ChangelogToast.svelte). Pflege-Regeln: CLAUDE.md → 'Changelog'. Stil pro Eintrag wird vor jedem Push mit dem User abgestimmt. KEINE Emojis, nirgends.",
   "entries": [
     {
+      "id": "2026-10-21.2",
+      "date": "2026-10-21",
+      "style": "Sachlich",
+      "title": "Benachrichtigungen und Nachrichten",
+      "items": [
+        "Nachrichten in einem offenen Chat kommen jetzt zuverlässig an. Bisher fehlte manchmal eine, bis man das Gespräch wechselte, vor allem nachdem die App kurz im Hintergrund war.",
+        "Android (ab App-Version 1.4): Mitteilungen kommen auch, wenn du gleichzeitig am Rechner angemeldet bist. Anrufe klingeln bei geschlossener App und erscheinen über dem Sperrbildschirm.",
+        "Anrufe beachten „Nicht stören“ und stumme Gruppen. Erwähnungen und Freundschaftsanfragen kommen als Mitteilung aufs Handy.",
+        "Gelesene Unterhaltungen räumen ihre Mitteilungen weg, auch wenn du sie auf einem anderen Gerät gelesen hast."
+      ]
+    },
+    {
+      "id": "2026-10-21",
+      "date": "2026-10-21",
+      "style": "Sachlich",
+      "title": "Gruppen, Sprachnachrichten und Medien",
+      "items": [
+        "Sprachnachrichten lassen sich während der Aufnahme pausieren und vor dem Senden anhören oder verwerfen.",
+        "In einer Gruppe öffnen Name oder Bild oben die Gruppendetails, der Anruf sitzt oben rechts. Das Gruppenbild tauschst du direkt am Kreis, und Mitgliedern, mit denen du noch nicht befreundet bist, schickst du aus der Mitgliederliste eine Freundschaftsanfrage.",
+        "Die Medienübersicht einer Gruppe zeigt Bilder und Videos als Kacheln. Ein Video öffnet sich groß, du kannst durch alle Videos der Gruppe blättern.",
+        "Gruppen zeigen Nachrichten jetzt wie Direktnachrichten als Sprechblasen, mit Bild und Name des Absenders.",
+        "Im Sprachkanal stehen die Teilnehmer als Kacheln in der Kanalleiste; wer spricht, ist hervorgehoben."
+      ]
+    },
+    {
+      "id": "2026-10-20.2",
+      "date": "2026-10-20",
+      "style": "Sachlich",
+      "title": "Gäste und Häkchen",
+      "items": [
+        "Steht in der Vorschau eines anderen Servers ein Gast im Sprachkanal, erscheint jetzt sein Name statt einer Nummer. Und nach einem Serverwechsel zeigen deine Direktnachrichten wieder beide Häkchen für „gelesen“."
+      ]
+    },
+    {
+      "id": "2026-10-20",
+      "date": "2026-10-20",
+      "style": "Sachlich",
+      "title": "Fernsteuerung: Bild und Ton",
+      "items": [
+        "Steuerst du einen Windows-Rechner fern, lief der Ton bisher nach einiger Zeit dem Bild davon. Das ist behoben; das Bild kommt dabei auch gleichmäßiger an."
+      ]
+    },
+    {
       "id": "2026-10-19.4",
       "date": "2026-10-19",
       "style": "Sachlich",

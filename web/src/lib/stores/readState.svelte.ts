@@ -22,7 +22,7 @@
  */
 
 import { compareSnowflakeId } from '$lib/utils/snowflake';
-import { istGelesenBis, vorwaertsMerge } from '$lib/stores/lesestandKern';
+import { istGelesenBis, nurBehalten, vorwaertsMerge } from '$lib/stores/lesestandKern';
 import { quittungen } from '$lib/stores/quittungen.svelte';
 
 const STORAGE_PREFIX = 'pulse.readState.';
@@ -141,15 +141,27 @@ class ReadState {
    * das vollständige Kontobild — derselbe Zustand wie nach einem Neuladen der
    * Seite. Nur `latestByChannel` wird wirklich geleert; das ist der einzige
    * Teil, der pro Sitzung neu beobachtet wird (und nie persistiert).
+   *
+   * **Und auch der nur für die Kanäle des alten Servers** (2026-10-20):
+   * `behalten` nennt die Kanäle, die zum Konto gehören — Cloud-DMs und
+   * private Gruppen (`multi-server-reset.ts`). Deren neueste Nachricht kommt
+   * aus dem Cloud-ready-Rahmen (iOS-Saat in `ready.ts`) oder aus dieser
+   * Sitzung, und die Cloud schickt beim Server-Wechsel keinen neuen — derselbe
+   * Grund wie bei den Häkchen unten. Geleert fiel `isUnread` für sie auf
+   * `false`, und die Plakette (`abzeichen.svelte.ts`, Rückfall „mindestens
+   * eins") sank, ohne dass etwas gelesen war.
    */
-  resetCacheOnly(): void {
+  resetCacheOnly(behalten: (kanalId: string) => boolean = () => false): void {
     this.flushPending();
-    this.latestByChannel = {};
+    this.latestByChannel = nurBehalten(this.latestByChannel, behalten);
     this.lastReadByChannel = this.ladeKarte<string>(this.storageKey) ?? {};
-    // Die Stände der Gegenseite sind sessionseitig vom Server geliefert —
-    // der neue ready-Rahmen füllt sie nach (gleiches Bild wie nach einem
-    // Reload). Leeren, sonst überleben sie den Server-Wechsel (Befund 06.10.).
-    quittungen.clear();
+    // Die Häkchen-Stände (`quittungen`) bleiben stehen. Bis 2026-10-20 wurden
+    // sie hier geleert, in der Annahme, der neue ready-Rahmen fülle sie nach.
+    // Das tut er nicht: sie gehören zu Cloud-DMs und privaten Gruppen, also
+    // zum Konto, und die Cloud schickt beim Server-Wechsel keinen ready-Rahmen
+    // (`multi-server-reset.ts`, Social-Stores). Auf einem Self-Host zeigten
+    // die Direktnachrichten danach nur noch ein Häkchen. Geleert wird beim
+    // Abmelden (`clear`).
     this.mentionCountByChannel = this.ladeKarte<number>(this.mentionsKey) ?? {};
     this.unreadCountByChannel = this.ladeKarte<number>(this.unreadKey) ?? {};
     this.unreadBisByChannel = this.ladeKarte<string>(this.unreadBisKey) ?? {};
@@ -209,6 +221,7 @@ class ReadState {
    *  (`serverSync`-Haken, installiert von `api/lesestand.ts`) — dort ist
    *  die geräteübergreifende Wahrheit. */
   markRead(channelId: string, messageId?: string): void {
+    for (const haken of this.leseHaken) haken(channelId);
     const target = messageId ?? this.latestByChannel[channelId];
     if (!target) {
       // No new message id but we still want the badges to clear on focus
@@ -227,6 +240,15 @@ class ReadState {
     this.clearUnread(channelId);
   }
 
+  /** Haken „dieser Kanal wurde gelesen" — bei JEDEM `markRead`, auch ohne
+   *  Fortschritt. Heute: die zugestellten System-Meldungen des Kanals
+   *  wegräumen (`platform/zugestellteMeldungen.ts`, eingehängt von `fcm.ts`). */
+  private leseHaken = new Set<(channelId: string) => void>();
+  beimLesen(haken: (channelId: string) => void): () => void {
+    this.leseHaken.add(haken);
+    return () => this.leseHaken.delete(haken);
+  }
+
   /** Hook für den Server-Reporter (`api/lesestand.ts`); null = nur lokal. */
   private serverSync: ((channelId: string, messageId: string) => void) | null = null;
   setServerSync(fn: (channelId: string, messageId: string) => void): void {
@@ -239,16 +261,24 @@ class ReadState {
    *
    *  Reicht der Stand bis zur jüngsten hier GEZÄHLTEN Nachricht, fällt auch
    *  der Zähler (Befund 2026-10-10): wer am Handy liest, sah am Rechner bis
-   *  dahin den Fettdruck verschwinden, die rote Zahl aber stehen bleiben. */
+   *  dahin den Fettdruck verschwinden, die rote Zahl aber stehen bleiben.
+   *  Reicht er bis zur gezählten oder jüngsten bekannten Nachricht, räumen
+   *  auch die Lese-Haken (`beimLesen`) die zugestellten Meldungen weg —
+   *  gelesen am Rechner heisst: keine Meldung mehr am Handy. */
   seedOwnLesestand(channelId: string, messageId: string): void {
     this.lastReadByChannel = {
       ...this.lastReadByChannel,
       [channelId]: vorwaertsMerge(this.lastReadByChannel[channelId], messageId)
     };
     const gezaehltBis = this.unreadBisByChannel[channelId];
-    if (gezaehltBis && istGelesenBis(messageId, gezaehltBis) === true) {
+    const bisGezaehlt = !!gezaehltBis && istGelesenBis(messageId, gezaehltBis) === true;
+    if (bisGezaehlt) {
       this.clearMentions(channelId);
       this.clearUnread(channelId);
+    }
+    const juengste = this.latestByChannel[channelId];
+    if (bisGezaehlt || (!!juengste && istGelesenBis(messageId, juengste) === true)) {
+      for (const haken of this.leseHaken) haken(channelId);
     }
   }
 

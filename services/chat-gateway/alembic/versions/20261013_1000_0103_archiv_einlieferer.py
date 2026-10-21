@@ -40,7 +40,14 @@ from alembic import op
 SCHEMA = "chat"
 
 revision: str = "0103_archiv_einlieferer"
-down_revision: str | Sequence[str] | None = "0102_attachment_thumb_size"
+# Zwei Väter (Alembic-Merge): der alte Dateiname 0102_archiv_einlieferer
+# liegt als letzter Stand auf dem gemeinsamen Dev-Stack (tar-Sync löscht
+# nicht) und bildete dort einen zweiten Head — der Stummel derselben ID
+# läuft leer, diese Migration vereint beide Zweige.
+down_revision: str | Sequence[str] | None = (
+    "0102_attachment_thumb_size",
+    "0102_archiv_einlieferer",
+)
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

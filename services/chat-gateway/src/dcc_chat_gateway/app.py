@@ -90,6 +90,24 @@ async def lifespan(app: FastAPI):
     await pruefe_startbedingungen(settings, skip_redis=getattr(app.state, "skip_redis", False))
     # Fehlende Handy-Push-Konfiguration in der Cloud sichtbar machen (warning).
     pruefe_push_konfiguration(settings)
+    # TEMPORÄR (Migrations-Fehlersuche 2026-10-20): die Alembic-Heads des
+    # VERWENDETEN Versionsverzeichnisses benennen — der Dev-Stack trägt
+    # Altdateien aus alten Syncs (tar löscht nicht) und `upgrade head`
+    # verweigert sonst ohne zu sagen, WELCHE Köpfe streiten. Nach Klärung
+    # entfernen.
+    try:
+        from alembic.config import Config as AlembicConfig
+        from alembic.script import ScriptDirectory
+
+        _alembic = AlembicConfig("alembic.ini")
+        _koepfe = [
+            skript.revision
+            for skript in ScriptDirectory.from_config(_alembic).walk_revisions()
+            if skript.is_head
+        ]
+        log.warning("alembic_heads_temp: %s", sorted(_koepfe))
+    except Exception:  # noqa: BLE001 — nur Diagnose
+        log.exception("alembic_heads_temp fehlgeschlagen")
     # Resolve / auto-generate the Web-Push VAPID keypair. Logs the
     # *public* half (the browser needs it; not secret) on first call;
     # NEVER logs the private PEM. ``ensure_vapid`` is idempotent so

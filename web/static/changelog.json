@@ -2,6 +2,55 @@
   "_comment": "Pulse-Changelog. Neuester Eintrag zuerst. Wird beim Update-Reload einmalig als nicht-blockierender Toast unten rechts gezeigt, sobald der User eingeloggt ist (siehe web/src/lib/components/ChangelogGate.svelte + ChangelogToast.svelte). Pflege-Regeln: CLAUDE.md → 'Changelog'. Stil pro Eintrag wird vor jedem Push mit dem User abgestimmt. KEINE Emojis, nirgends.",
   "entries": [
     {
+      "id": "2026-10-22.3",
+      "date": "2026-10-22",
+      "style": "Sachlich",
+      "title": "Fernsteuerung",
+      "items": [
+        "Reißt die Leitung zum gesteuerten Rechner kurz ab, wartet die Fernsteuerung jetzt bis zu 15 Sekunden mit stehendem Bild, statt sofort abzubrechen. Kurze Aussetzer übersteht die Sitzung damit.",
+        "Verbindet sich der gesteuerte Rechner nach so einem Aussetzer neu, holt er die laufende Fernsteuerung jetzt zuverlässiger zurück, statt sie zu beenden. Eigene Heimserver brauchen dafür ihr Update.",
+        "Wird ein Windows-Rechner mit NVIDIA-Grafikkarte ferngesteuert, ist die Schrift jetzt deutlich schärfer. Er sendet bei ruhigem Bild nun die eingestellte Bitrate, statt nur einen Bruchteil davon zu nutzen. Wirksam, sobald der gesteuerte Rechner dieses Update hat."
+      ]
+    },
+    {
+      "id": "2026-10-22.2",
+      "date": "2026-10-22",
+      "style": "Sachlich",
+      "title": "Bild und Ton",
+      "items": [
+        "Beim Zusehen und beim Fernsteuern richtet sich der Ton jetzt nach dem gerade gezeigten Bild, damit beide auch in langen Sitzungen nicht auseinanderlaufen. Wirksam, sobald der streamende Rechner dieses Update hat; eigene Heimserver brauchen ihr Update ebenfalls.",
+        "Unter Linux gibt der Stream-Player den Ton jetzt direkt über PipeWire aus. Er kommt dadurch spürbar früher aus dem Lautsprecher und liegt näher am Bild."
+      ]
+    },
+    {
+      "id": "2026-10-22",
+      "date": "2026-10-22",
+      "style": "Sachlich",
+      "title": "Kanalleiste",
+      "items": [
+        "Am Rechner zeigt die Kanalleiste die Teilnehmer eines Sprachkanals wieder als schlichte Liste. Auf Handy und Tablet bleiben die Kacheln."
+      ]
+    },
+    {
+      "id": "2026-10-21.4",
+      "date": "2026-10-21",
+      "style": "Sachlich",
+      "title": "Ton",
+      "items": [
+        "Wackelt die Leitung zwischen dem streamenden Rechner und dem Server, bleibt der Ton sauberer: Jedes Tonstück trägt Kopien der vorigen mit, und der Server setzt verlorene Stücke daraus wieder ein. Eigene Heimserver brauchen dafür ihr Update."
+      ]
+    },
+    {
+      "id": "2026-10-21.3",
+      "date": "2026-10-21",
+      "style": "Sachlich",
+      "title": "Fernsteuerung",
+      "items": [
+        "Beim Fernsteuern erscheint jedes Bild sofort, sobald es ankommt. Das Bild reagiert direkter, und das kurze Rucken beim Nachstellen der Reserve fällt weg. Wirkt das Bild bei stark schwankender Leitung unruhig, hilft es, im Fern-Menü den Haken bei „Bild sofort zeigen“ herauszunehmen.",
+        "Windows: Solange er ferngesteuert wird, gibt der Rechner dem Stream mehr Vorrang und schickt mit Nvidia-Grafik kleinere Vollbilder. Das soll Hänger und kurze Aussetzer verringern."
+      ]
+    },
+    {
       "id": "2026-10-21.2",
       "date": "2026-10-21",
       "style": "Sachlich",

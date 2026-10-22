@@ -53,6 +53,14 @@ pub struct AudioEncoder {
     /// pts des letzten auf den WHIP-/Direktweg gesandten Pakets (Samples) —
     /// Bezug fuer den Dauer-Sprung (s. [`AudioEncoder::whip_dauer`]).
     letzte_ton_pts: Option<i64>,
+    /// Echte Aufnahmezeit minus pts-Zeitlinie in Samples, beim letzten Batch
+    /// gemessen. Der pts zaehlt Samples, und die Soundkarte taktet mit
+    /// eigenem Quarz: ohne diesen Zuschlag liefe die Ton-Marke der Wanduhr um
+    /// deren Abweichung davon, und die Senderberichte (Aufnahmezeit,
+    /// `pulse_whip::senderbericht`) machten daraus einen wachsenden Versatz
+    /// beim Zuschauer (Bughunt 2026-10-22). Nur der eigene Sendeweg nutzt ihn;
+    /// der Muxer bekommt weiter den gezaehlten pts.
+    versatz: i64,
 }
 
 /// Paketdauer der WHIP-Tonspur — die Laenge EINES Opus-Pakets. Sie gilt fuer
@@ -160,6 +168,7 @@ impl AudioEncoder {
             timeline: PtsTimeline::new(),
             sample_rate,
             letzte_ton_pts: None,
+            versatz: 0,
         }
     }
 
@@ -250,6 +259,10 @@ impl AudioEncoder {
     /// [`PtsTimeline`]), so audio stays on the video timeline.
     pub fn push(&mut self, samples: &[f32], senke: &TonSenke, anchor_samples: i64) -> Result<()> {
         let mut pts = self.timeline.align(anchor_samples);
+        // Der erste Sample dieses Batches steht in der pts-Zeitlinie HINTER
+        // dem, was noch im Sammelpuffer liegt (s. Feld `versatz`).
+        let vorrat = (self.fifo.len() / self.channels.max(1)) as i64;
+        self.versatz = anchor_samples - (pts + vorrat);
         self.fifo.extend(samples.iter().copied());
         let chunk = OPUS_FRAME_SAMPLES * self.channels;
         while self.fifo.len() >= chunk {
@@ -293,23 +306,22 @@ impl AudioEncoder {
                         packet.rescale_ts(self.encoder_time_base, self.stream_time_base);
                         mux.send(packet)?;
                     }
-                    // Kein Umrechnen: die Spur bekommt die Bytes und die Dauer.
-                    // Das ist der PTS-SPRUNG seit dem letzten Paket, nicht die
-                    // feste Opus-Paketlaenge: WebRTC (WHIP wie Direct) summiert
-                    // die Dauern zum Ton-RTP-Zeitstempel, und nur der Sprung
-                    // traegt Luecken und Re-Anker der Zeitlinie nach — die
-                    // gemeinsame Uhr mit dem Bild (Begruendung:
-                    // [`AudioEncoder::whip_dauer`]).
+                    // Die Spur bekommt Bytes, Aufnahmezeit und Dauer. Seit dem
+                    // 2026-10-22 stempelt sie aus der ECHTEN Aufnahmezeit
+                    // (pts plus `versatz`, ab `epoch_s` wie das Bild —
+                    // `pulse_whip::ton`); die Dauer, der PTS-SPRUNG seit dem
+                    // letzten Paket, zaehlt nur ohne pts
+                    // (Begruendung: [`AudioEncoder::whip_dauer`]).
                     TonSenke::Whip(w) => {
                         if let Some(d) = packet.data() {
                             let dauer = self.whip_dauer(packet.pts());
-                            w.send_audio(d, dauer)?;
+                            w.send_audio(d, self.pts48(packet.pts()), dauer)?;
                         }
                     }
                         TonSenke::Direct(sender) => {
                             if let Some(bytes) = packet.data() {
                                 let dauer = self.whip_dauer(packet.pts());
-                                sender.send_audio(bytes, dauer)?;
+                                sender.send_audio(bytes, self.pts48(packet.pts()), dauer)?;
                             }
                         }
                     }
@@ -332,12 +344,22 @@ impl AudioEncoder {
         self.stream_idx
     }
 
+    /// Echte Aufnahmezeit eines Pakets in 48-kHz-Takten fuer die Tonspur
+    /// (WHIP wie Direct): pts plus `versatz` (s. Feld), umgerechnet aus
+    /// `1/sample_rate`.
+    fn pts48(&self, pts: Option<i64>) -> Option<i64> {
+        pts.map(|p| pulse_whip::ton::pts_in_takten(p + self.versatz, self.sample_rate))
+    }
+
     /// Dauer eines Opus-Pakets fuer die Tonspur des eigenen Sendewegs (WHIP
     /// wie Direct): der PTS-SPRUNG seit dem letzten Paket, nicht die feste
     /// Opus-Paketlaenge.
     ///
-    /// WebRTC leitet den Ton-RTP-Zeitstempel aus der SUMME der Paketdauern
-    /// ab. Mit fester Paketlaenge lief die Ton-Zeitlinie als reiner
+    /// **Seit dem 2026-10-22 nur noch Rueckfall:** die Tonspur stempelt aus
+    /// der Aufnahmezeit ([`Self::pts48`], `pulse_whip::ton`); die Dauer zaehlt
+    /// nur fuer Pakete ohne pts. Was folgt, beschreibt den Weg davor, als die
+    /// Tonspur den Ton-RTP-Zeitstempel aus der SUMME der Paketdauern ableitete.
+    /// Mit fester Paketlaenge lief die Ton-Zeitlinie als reiner
     /// Paketzaehler: jede Capture-Luecke und jedes Nachfuehren der pts-Zeitlinie
     /// (Re-Anker, Aufholen eines Rueckstands, s. [`PtsTimeline`]) fehlte ihr
     /// DAUERHAFT, waehrend das Bild wanduhr-echte Zeitstempel traegt — Ton und

@@ -170,6 +170,7 @@ export function nativeComponents(
       PULSE_VIDEO_REORDER_BUFFER: '128',
       PULSE_AUDIO_REORDER_BUFFER: '4',
       PULSE_AUDIO_NACK: '1',
+      PULSE_AUDIO_RED: '1',
       PULSE_FLEXFEC: '1',
       PULSE_FLEXFEC_MEDIA: '10',
       PULSE_FLEXFEC_FEC: '2',

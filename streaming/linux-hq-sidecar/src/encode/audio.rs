@@ -375,6 +375,14 @@ pub struct AudioEncoder {
     /// pts des letzten auf den WHIP-Weg gesandten Pakets (Samples) — Bezug
     /// fuer den Dauer-Sprung (s. [`AudioEncoder::whip_dauer`]).
     letzte_whip_pts: Option<i64>,
+    /// Echte Aufnahmezeit minus pts-Zeitlinie in Samples, beim letzten Batch
+    /// gemessen. Der pts zaehlt Samples, und die Soundkarte taktet mit
+    /// eigenem Quarz: ohne diesen Zuschlag liefe die Ton-Marke der Wanduhr um
+    /// deren Abweichung davon, und die Senderberichte (Aufnahmezeit,
+    /// `pulse_whip::senderbericht`) machten daraus einen wachsenden Versatz
+    /// beim Zuschauer (Bughunt 2026-10-22). Nur der eigene Sendeweg nutzt ihn;
+    /// der Muxer bekommt weiter den gezaehlten pts.
+    versatz: i64,
 }
 
 impl AudioEncoder {
@@ -398,6 +406,7 @@ impl AudioEncoder {
             timeline: PtsTimeline::new(),
             sample_rate,
             letzte_whip_pts: None,
+            versatz: 0,
         }
     }
 
@@ -445,6 +454,10 @@ impl AudioEncoder {
     /// und re-ankert nach Capture-Lücken (s. [`PtsTimeline`]).
     pub fn push(&mut self, samples: &[f32], senke: &TonSenke, anchor_samples: i64) -> Result<()> {
         let mut pts = self.timeline.align(anchor_samples);
+        // Der erste Sample dieses Batches steht in der pts-Zeitlinie HINTER
+        // dem, was noch im Sammelpuffer liegt (s. Feld `versatz`).
+        let vorrat = (self.fifo.len() / self.channels.max(1)) as i64;
+        self.versatz = anchor_samples - (pts + vorrat);
         self.fifo.extend(samples.iter().copied());
         let chunk = opus_frame_samples() * self.channels;
         while self.fifo.len() >= chunk {
@@ -492,16 +505,19 @@ impl AudioEncoder {
                         packet.rescale_ts(self.encoder_time_base, self.stream_time_base);
                         mux.send(packet)?;
                     }
-                    // Die Spur bekommt die Bytes und die Dauer. Das ist der
-                    // PTS-SPRUNG seit dem letzten Paket, nicht die feste
-                    // Opus-Paketlaenge: webrtc-rs summiert die Dauern zum
-                    // RTP-Zeitstempel, und nur der Sprung traegt Luecken und
-                    // Re-Anker der Zeitlinie nach — die gemeinsame Uhr mit dem
-                    // Bild (Begruendung: [`AudioEncoder::whip_dauer`]).
+                    // Die Spur bekommt Bytes, Aufnahmezeit und Dauer. Seit dem
+                    // 2026-10-22 stempelt sie aus der ECHTEN Aufnahmezeit
+                    // (pts plus `versatz`, ab `record_start` wie das Bild —
+                    // `pulse_whip::ton`); die Dauer, der PTS-SPRUNG seit dem
+                    // letzten Paket, zaehlt nur ohne pts
+                    // (Begruendung: [`AudioEncoder::whip_dauer`]).
                         TonSenke::Whip(w) => {
                             if let Some(d) = packet.data() {
                                 let dauer = self.whip_dauer(packet.pts());
-                                w.send_audio(d, dauer)?;
+                                let pts48 = packet.pts().map(|p| {
+                                    pulse_whip::ton::pts_in_takten(p + self.versatz, self.sample_rate)
+                                });
+                                w.send_audio(d, pts48, dauer)?;
                             }
                         }
                     }
@@ -526,8 +542,11 @@ impl AudioEncoder {
     /// Dauer eines Opus-Pakets fuer die WHIP-Spur: der PTS-SPRUNG seit dem
     /// letzten Paket, nicht die feste Opus-Paketlaenge.
     ///
-    /// webrtc-rs leitet den Ton-RTP-Zeitstempel aus der SUMME der Paketdauern
-    /// ab. Mit fester Paketlaenge lief die Ton-Zeitlinie als reiner
+    /// **Seit dem 2026-10-22 nur noch Rueckfall:** die Tonspur stempelt aus
+    /// der Aufnahmezeit (`pulse_whip::ton`); die Dauer zaehlt nur fuer Pakete
+    /// ohne pts. Was folgt, beschreibt den Weg davor, als die Tonspur den
+    /// Ton-RTP-Zeitstempel aus der SUMME der Paketdauern ableitete. Mit fester
+    /// Paketlaenge lief die Ton-Zeitlinie als reiner
     /// Paketzaehler: jede Capture-Luecke und jedes Nachfuehren der pts-Zeitlinie
     /// (Re-Anker, Aufholen eines Rueckstands) fehlte ihr DAUERHAFT, waehrend
     /// das Bild wanduhr-echte Zeitstempel traegt — Ton und Bild drifteten

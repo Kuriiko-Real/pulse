@@ -49,6 +49,26 @@ const STATS_INTERVAL: Duration = Duration::from_millis(250);
 /// totes Bild sieht.
 const STILLE_FENSTER_BIS_ABBRUCH: u32 = 12;
 
+/// Dasselbe waehrend einer Fernsteuerung: 60 mal 250 ms sind 15 Sekunden.
+///
+/// **Warum laenger (Eigentuemer-Entscheid 2026-10-22).** Zweimal in gut einer
+/// Stunde riss die Leitung zwischen dem gesteuerten Rechner und dem Heimserver
+/// fuer rund sechs Sekunden fast ganz ab (Server meldete 88 % Verlust) und
+/// erholte sich dann von selbst — der Player hatte nach drei Sekunden schon
+/// aufgegeben, und mit ihm endete die Fernsteuerung. Beim Steuern ist ein
+/// Standbild von ein paar Sekunden das kleinere Uebel als eine abgebrochene
+/// Sitzung. Die 15 s hat der Eigentuemer festgelegt. MediaMTX gaebe einen
+/// stummen Sender erst auf, wenn pion dessen Verbindung als gescheitert meldet
+/// (`peer_connection.go`, Vorgaben von pion 5 s + 25 s — gelesen, nicht
+/// gemessen; `readTimeout` gilt nur fuer HTTP). Laenger zu warten ginge also,
+/// verzoegert aber den Neuaufbau, wenn die Leitung wirklich weg ist.
+const STILLE_FENSTER_BIS_ABBRUCH_FERN: u32 = 60;
+
+/// Statistik-Fenster in ganze Sekunden, fuer die Meldungen des Waechters.
+fn stille_s(fenster: u32) -> u64 {
+    u64::from(fenster) * STATS_INTERVAL.as_millis() as u64 / 1000
+}
+
 /// Fenster fuer Bildrate und Bitrate. Bewusst ein VIELFACHES von
 /// [`STATS_INTERVAL`] und hier berechnet, nicht beim Anzeigen: wer die Rate aus
 /// zwei Abfragen eines fremden Taktes bildet, misst mal 3, mal 4 Intervalle und
@@ -287,6 +307,12 @@ pub struct SessionStats {
     /// (s. [`crate::buendel`]) — Bild und Ton getrennt, eigene Nummernkreise.
     pub buendel_bild: crate::buendel::Buendelstand,
     pub buendel_ton: crate::buendel::Buendelstand,
+    /// Laengen der Tonluecken, die der Jitter-Puffer aufgegeben hat — also
+    /// NACH der Nachforderung, kumuliert je Sitzung (s. [`crate::messzeile`]).
+    /// Nicht in der `stats`-Antwort: gelesen wird es nur von der Zaehlzeile,
+    /// und die Antwort soll nicht nebenbei ein neues Feld bekommen.
+    #[serde(skip)]
+    pub ton_luecken: crate::messzeile::Lueckenstufen,
     /// Ton- und Aufnahme-Zaehler.
     #[serde(flatten)]
     pub media: MediaStats,
@@ -345,6 +371,10 @@ pub enum SessionCommand {
     /// dafuer die Jitter-Geduld RTT-gekoppelt ab (s. [`FERN_JITTER_MIN_MS`])
     /// und stellt danach die Geduld des Nutzers wieder her.
     Fernsteuerung(bool),
+    /// Bild/Ton-Versatz in der Uhr der Sender Reports, gemessen vom Fenster
+    /// (`crate::bildton::versatz_ms`; + heisst: der Ton hinkt). Geht an die
+    /// Tonausgabe, die ihn ausregelt (`audio::bildbezug`, gemeinsame Uhr).
+    BildTon { versatz_ms: f64, gemessen: Instant },
     Stop,
 }
 
@@ -544,6 +574,8 @@ pub async fn run(
     let mut video_ssrc: Option<u32> = None;
     let mut buendel_bild = crate::buendel::Buendelzaehler::default();
     let mut buendel_ton = crate::buendel::Buendelzaehler::default();
+    // Tonluecken nach der Nachforderung, nach Laenge (s. `crate::messzeile`).
+    let mut ton_luecken = crate::messzeile::Lueckenstufen::default();
     // Bildraten-Messung fuer den Aufnahme-Container ( Begruendung am
     // Medien-Sink-Aufruf): letzter RTP-Zeitstempel und rollierendes Fenster.
     let mut letzte_rtp_ts: Option<u32> = None;
@@ -748,6 +780,9 @@ pub async fn run(
                         jitter_setzen(&mut buffers, &mut stats, &mut target, basis_jitter_ms(&options));
                     }
                 }
+                Some(SessionCommand::BildTon { versatz_ms, gemessen }) => {
+                    media.bildton(versatz_ms, gemessen);
+                }
                 Some(SessionCommand::Options(patch)) => {
                     options.apply(&patch);
                     options.clamp();
@@ -899,7 +934,13 @@ pub async fn run(
 
             for release in buffer.poll(now) {
                 let (unit, unit_arrived, unit_rtp_ts, unit_bildnummer) = match release {
-                    Release::Gap { .. } => {
+                    Release::Gap { missing } => {
+                        // Die Laenge zaehlt nur beim Ton: dort ist jedes Paket
+                        // ein eigener Rahmen, und an der Laenge haengt, wie
+                        // viele Kopien eine Ton-Reserve tragen muesste.
+                        if *codec == Codec::Opus {
+                            ton_luecken.buchen(missing);
+                        }
                         assembler.on_gap();
                         // Eine Luecke bricht die Zeitreihe: das naechste Bild
                         // ist womoeglich weit spaeter. Der Ausgabe-Takt haengt
@@ -1351,10 +1392,31 @@ pub async fn run(
                     stille_fenster += 1;
                 }
             } else {
+                if stille_fenster >= STILLE_FENSTER_BIS_ABBRUCH {
+                    eprintln!(
+                        "pulse-player: Pakete kommen wieder — Luecke von rund {} s ueberstanden",
+                        stille_s(stille_fenster)
+                    );
+                }
                 stille_fenster = 0;
                 bytes_im_letzten_fenster = stats.bytes_received;
             }
-            if stille_fenster >= STILLE_FENSTER_BIS_ABBRUCH {
+            let grenze = if fernsteuerung {
+                STILLE_FENSTER_BIS_ABBRUCH_FERN
+            } else {
+                STILLE_FENSTER_BIS_ABBRUCH
+            };
+            // Beim Steuern einmal melden, sobald die normale Grenze erreicht
+            // ist — sonst steht im Log zwischen dem letzten Paket und dem Abbruch
+            // nichts, und eine ueberstandene Luecke bliebe ganz unsichtbar.
+            if fernsteuerung && stille_fenster == STILLE_FENSTER_BIS_ABBRUCH {
+                eprintln!(
+                    "pulse-player: seit {} s kein Paket — Fernsteuerung wartet bis {} s",
+                    stille_s(STILLE_FENSTER_BIS_ABBRUCH),
+                    stille_s(STILLE_FENSTER_BIS_ABBRUCH_FERN)
+                );
+            }
+            if stille_fenster >= grenze {
                 // Ueber `break` und nicht ueber eine stille Ecke: die Sitzung
                 // ist tot, und sie abzuraeumen beendet zugleich die
                 // Ton-Unterlaeufe, die sonst bis in alle Ewigkeit weiterzaehlen.
@@ -1362,8 +1424,9 @@ pub async fn run(
                 break 'sitzung (
                     format!(
                         "Verbindung abgerissen — seit {} Sekunden kein Paket",
-                        (STILLE_FENSTER_BIS_ABBRUCH as u64 * STATS_INTERVAL.as_millis() as u64)
-                            / 1000
+                        // Die echte Laenge, nicht die Grenze: endet die
+                        // Fernsteuerung mitten in einer Luecke, ist sie laenger.
+                        stille_s(stille_fenster)
                     ),
                     true,
                 );
@@ -1398,6 +1461,7 @@ pub async fn run(
             // Auch ohne weiteres Paket: der Takt schliesst offene Loecher ab.
             stats.buendel_bild = buendel_bild.stand(Instant::now());
             stats.buendel_ton = buendel_ton.stand(Instant::now());
+            stats.ton_luecken = ton_luecken;
             let _ = events.try_send(SessionEvent::Stats(stats));
             // Die drei Dekodier-Posten gelten JE FENSTER, nicht kumulativ —
             // sonst wuerde der Mittelwert ueber die ganze Sitzung glatt gebuegelt

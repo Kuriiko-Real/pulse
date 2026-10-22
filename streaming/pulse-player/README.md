@@ -111,9 +111,16 @@ nicht einsehbar.
   herunterskalierten Fensterinhalt.
 - **Standbild ohne Verbindungsabbruch** (`paused`): die Sitzung laeuft weiter.
 - **Tonausgabe**: Opus wird dekodiert, auf die Rate des Ausgabegeraets gebracht
-  und ueber cpal ausgegeben. `volume` wirkt inklusive Verstaerkung ueber 100 %,
-  `av_offset_ms` als Ziel-Fuellstand des Ausgabepuffers. Laesst sich kein Geraet
-  oeffnen, laeuft die Wiedergabe stumm weiter statt zu scheitern.
+  und ausgegeben — unter Linux seit 2026-10-22 **direkt ueber PipeWire**
+  (`audio/ausgabe_pipewire.rs`, Takt 256 Samples = 5,3 ms), sonst und als
+  Rueckfall ueber cpal (`audio/ausgabe_cpal.rs`). Der alte Linux-Weg cpal → ALSA
+  → PulseAudio-Uebersetzer hielt im Flatpak rund 50-60 ms Ton zurueck.
+  `PULSE_PLAYER_TON=alsa` erzwingt cpal, `PULSE_PLAYER_PW_QUANTUM` (32-2048)
+  stellt den PipeWire-Takt nach. Die Verzoegerung bis zum Lautsprecher steht in
+  der Ton-Zaehlung („Ausgabe X ms ueber PipeWire"). `volume` wirkt inklusive
+  Verstaerkung ueber 100 %, `av_offset_ms` als Ziel-Fuellstand des
+  Ausgabepuffers. Laesst sich kein Geraet oeffnen, laeuft die Wiedergabe stumm
+  weiter statt zu scheitern.
 - **Mitschnitt ohne Neukodierung** (`record`/`stop_record`): der ankommende
   Bitstrom wird direkt gemuxt — Bild und Ton in einer Datei. Container je
   Codec, und das ist gemessen und nicht gewaehlt: **H.264 nach MPEG-TS**
@@ -205,12 +212,19 @@ PULSE_PLAYER_AV1_FIXTURE=fixture.obu cargo test depacket::av1
 
 Ehrlich benannt, damit niemand danach sucht:
 
-- **Keine echte A/V-Synchronisierung.** Bild und Ton laufen getrennt: das Bild
-  wird gezeigt, sobald es dekodiert ist, der Ton so schnell, wie das Geraet ihn
-  abholt. `av_offset_ms` verschiebt nur den Fuellstand des Ausgabepuffers. Eine
-  saubere Kopplung braeuchte eine gemeinsame Uhr aus den RTP-Zeitstempeln
-  (`clock_rate` liegt dafuer schon bereit). Wie weit das in der Praxis
-  auseinanderlaeuft, ist ungemessen.
+- **A/V-Synchronisierung: der Ton folgt dem Bild, nicht umgekehrt** (seit
+  2026-10-22, gemeinsame Uhr). Der Player bildet das gezeigte Bild und den
+  klingenden Ton ueber die RTCP Sender Reports auf dieselbe Uhr ab und regelt
+  den Fuellstand des Ausgabepuffers gegen diesen Versatz
+  (`src/audio/bildbezug.rs`, `src/bildton.rs`). Die Uhr ist die
+  Aufnahmezeit beim Sender, wenn Sender (Desktop ab 0.1.130,
+  `streaming/pulse-whip/src/senderbericht.rs`) und Server
+  (`useAbsoluteTimestamp`) mitspielen; sonst die Ankunft am Server. Ohne
+  Reports regelt der Ton wie vorher gegen seine eigene Ankunft. **Was er nicht
+  kann:** das Bild auf den Ton warten lassen — liegt der Ton weiter zurueck,
+  als der Puffer hergibt, bleibt der Rest stehen (Logzeile „Bild/Ton").
+  Geraete- und Anzeige-Latenz rechnet er nicht mit. `av_offset_ms` bleibt der
+  Nutz-Trim obendrauf.
 - **Kein Standbild-Export.** Der Frame liegt vor, ein PNG-Encoder fehlt noch.
 - **Zero-copy ist unter Windows die Vorgabe — auf allen drei Herstellern**
   (`PULSE_PLAYER_ZEROCOPY=0` schaltet ihn aus). **Hier stand vom 2026-08-11
@@ -483,7 +497,8 @@ src/
 ├── stockung.rs    erkennt die haengende GRAFIKEINHEIT (das ist etwas anderes:
 │                  der Decoder liefert, nur Sekunden zu spaet) und gibt den
 │                  Hardware-Weg auf, bevor die Sitzung daran zerbricht
-├── audio.rs       Opus-Decode + cpal-Ausgabe auf eigenem Thread
+├── audio.rs       Opus-Decode, Ring und Regelung; Ausgabe ueber PipeWire
+│                  (Linux) oder cpal (`audio/ausgabe_*.rs`)
 ├── recorder.rs    Matroska-Mux ohne Neukodierung + Clip-Ringpuffer
 ├── mediasink.rs   buendelt Ton und Mitschnitt je Einheit
 ├── zerocopy/      das Bild im Grafikspeicher lassen (Windows: AMD/Intel)
@@ -699,7 +714,8 @@ Fuer Abhaengigkeiten gilt:
   Entwicklung**. Ausgelieferte Builds folgen dem Vorbild der bestehenden
   Sidecars: `win-hq-sidecar` nutzt die vendorte BtbN-LGPL-Distribution,
   `mac-hq-sidecar` ein selbst gebautes LGPL-FFmpeg.
-- `wgpu`, `winit`, `webrtc-rs`, `cpal`: MIT/Apache-2.0. `dav1d`: BSD.
+- `wgpu`, `winit`, `webrtc-rs`, `cpal`: MIT/Apache-2.0. `pipewire`/`libspa`
+  (nur Linux): MIT. `dav1d`: BSD.
   Ueber `webrtc-rs` kommt zwingend `rustls` und damit `aws-lc-rs`/`aws-lc-sys`
   (ISC, Apache-2.0, MIT, BSD-3-Clause — alle permissiv).
 
@@ -711,8 +727,9 @@ Drittanbieter-Seite im Web.
 1. Gegen einen echten Stream testen — zuerst AV1, dort ist das Risiko am
    groessten. Dabei gleich die Lippensynchronitaet pruefen: Bild kommt aus
    diesem Player, Ton weiterhin aus dem Browser-Pfad.
-2. Lippensynchronitaet messen: Ton laeuft jetzt durch den Player, aber die
-   Synchronisierung ist eine Puffer-Naeherung, keine Zeitstempel-Kopplung.
+2. Lippensynchronitaet messen: seit 2026-10-22 koppelt der Player den Ton
+   ueber die Sender Reports ans Bild (s. oben); gegen eine Referenz (Piep und
+   Blitz) nachgemessen ist das noch nicht.
 3. Die Render-Etappe messen: Glass-to-Glass durch diesen Player gegen den
    `<video>`-Weg. Das ist die Zahl, die in
    `docs/2026-07-21-remote-control-latenz-messung.md` §2.4 noch als Schaetzung

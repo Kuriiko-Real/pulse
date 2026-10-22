@@ -123,6 +123,24 @@ authHTTPExclude:
   - action: metrics
   - action: pprof
 
+# Zeitangaben der Sender durchreichen (seit 2026-10-22, gemeinsame Uhr von
+# Bild und Ton). Die Senderberichte (RTCP SR) der Pulse-Sidecars tragen die
+# AUFNAHMEZEIT beider Spuren (streaming/pulse-whip/src/senderbericht.rs). Mit
+# "yes" rechnet MediaMTX jedes Paket auf diese Zeit um und gibt sie in seinen
+# eigenen Berichten an die Zuschauer weiter; ohne schaetzt er sie je Spur aus
+# der Ankunft hier, und ein Unterschied der Sendelatenz von Bild und Ton wird
+# beim Zuschauer zum Versatz. Preis: Pakete vor dem ersten Bericht einer Spur
+# verwirft MediaMTX ("received RTP packet without absolute time"). Sender ab
+# Desktop 0.1.130 schicken ihn vor dem ersten Paket. Aeltere verlieren beim
+# Start rund eine Sekunde samt erstem Vollbild (bis ein Zuschauer eins
+# anfordert), und kommt ihr erster Bericht vor dem ersten Paket, traegt er eine
+# sinnlose Abbildung (webrtc-rs rechnet dann ab 1970), die erst der naechste
+# nach einer Sekunde ersetzt. Deshalb in der Cloud erst einschalten, wenn die
+# Sender aktualisiert sind. RTMP-Eingaenge betrifft es nicht (dort ersetzt
+# MediaMTX immer).
+pathDefaults:
+  useAbsoluteTimestamp: yes
+
 # HQ-Kanal-Streams nutzen dynamische Pfade (channel-<id>-<uid>-<nonce>) —
 # Catch-all wie im Image; der Auth-Hook entscheidet je Verbindung.
 paths:

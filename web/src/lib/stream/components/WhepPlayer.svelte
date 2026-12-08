@@ -72,6 +72,7 @@
   } = $props();
 
   let videoEl = $state<HTMLVideoElement | null>(null);
+  let spielt = $state(true);
   let chatOpen = $state(false);
   /** Stream-Reactions ein-/ausgeblendet — Kippschalter in der Dock-Leiste
    *  (Schnellwahl bleibt unabhängig davon nutzbar). Standard AUS seit 2026-09-10, Zwilling ScreenShareTile. */
@@ -422,6 +423,19 @@
   onDetach={canDetach ? handleDetach : undefined}
   detachLabel={fensterTitel}
   {hideDock}
+  onTogglePlay={useNative
+    ? undefined
+    : () => {
+        if (!videoEl) return;
+        if (videoEl.paused) {
+          void videoEl.play();
+          spielt = true;
+        } else {
+          videoEl.pause();
+          spielt = false;
+        }
+      }}
+  {spielt}
   onHide={canHide ? () => openedTiles.close('hq', channelId, hqTileId(userId, streamSlot)) : undefined}
   stats={useNative ? undefined : statsPill}
 >

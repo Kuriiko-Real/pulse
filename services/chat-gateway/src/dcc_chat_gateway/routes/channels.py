@@ -8,7 +8,9 @@ from dcc_shared.events import (
     ChannelCreatedEvent,
     ChannelDeletedEvent,
     ChannelUpdatedEvent,
+    DmLesestandEvent,
 )
+from dcc_chat_gateway.schemas import DmLesestandIn
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from sqlalchemy import delete, select
 
@@ -435,3 +437,26 @@ async def update_channel_positions(
         ]
     )
     return list(rows.values())
+
+
+@router.put("/channels/{channel_id}/lesestand", status_code=status.HTTP_204_NO_CONTENT)
+async def set_channel_lesestand(
+    channel_id: int,
+    payload: DmLesestandIn,
+    request: Request,
+    current: CurrentUser,
+):
+    """Spiegelt den eigenen Lesestand eines Server-Kanals live an alle
+    verbundenen Geräte desselben Kontos (PC ↔ Handy)."""
+    manager = getattr(request.app.state, "connection_manager", None)
+    if manager is not None:
+        ereignis = DmLesestandEvent(
+            channel_id=str(channel_id),
+            user_id=str(current.id),
+            last_read_message_id=payload.last_read_message_id,
+        )
+        try:
+            await manager.publish_user_event(current.id, ereignis)
+        except Exception:
+            pass
+

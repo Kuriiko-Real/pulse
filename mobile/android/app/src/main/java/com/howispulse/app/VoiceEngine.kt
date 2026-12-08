@@ -14,6 +14,7 @@ import io.livekit.android.room.Room
 import io.livekit.android.room.participant.Participant
 import io.livekit.android.room.track.LocalAudioTrackOptions
 import io.livekit.android.room.track.RemoteAudioTrack
+import io.livekit.android.room.track.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -103,6 +104,11 @@ object VoiceEngine {
     @Volatile
     private var deafened = false
 
+    /** True während join() noch verbindet/Mikrofon startet: ferne Tracks bleiben
+     *  kurz stumm, bis Raum + Mikrofon stehen und der Join-Klang gleichzeitig kommt. */
+    @Volatile
+    private var joining = false
+
     /** Identitäten der aktuellen Sprecher. Main-Thread-only. Quelle ist der
      *  eigene Pegel-Tap (trackSinks) — die Server-Active-Speaker kamen am
      *  Gerät nie an (Nutzerbefund 2026-10-09: kein Sprech-Ring vom PC aus). */
@@ -177,6 +183,7 @@ object VoiceEngine {
         noiseSuppression: Boolean,
         roomTag: String,
         joinId: Long?,
+        enableMic: Boolean = false,
         done: JoinCallback
     ) {
         mainHandler.post {
@@ -186,6 +193,7 @@ object VoiceEngine {
                 // (Resume nach Refresh) wird zuerst abgerechnet. Ebenso der
                 // Raum eines noch laufenden, hiermit überholten Joins.
                 leaveInternal()
+                joining = true
                 currentJoinId = joinId
                 tag = roomTag
                 val s = scope ?: CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -278,6 +286,20 @@ object VoiceEngine {
                             done.onResult("Join überholt")
                             return@launch
                         }
+                        if (enableMic) {
+                            try {
+                                r.localParticipant.setMicrophoneEnabled(true)
+                            } catch (e: Exception) {
+                                Log.w(TAG, "mikrofon beim join fehlgeschlagen", e)
+                            }
+                            if (room !== r) {
+                                Log.i(TAG, "join überholt (nach mic)")
+                                done.onResult("Join überholt")
+                                return@launch
+                            }
+                        }
+                        joining = false
+                        applyRemoteVolumes()
                         Log.i(TAG, "verbunden")
                         done.onResult(null)
                     } catch (e: Exception) {
@@ -320,6 +342,7 @@ object VoiceEngine {
         eventJob?.cancel()
         eventJob = null
         connected = false
+        joining = false
         stopLevelTicker()
         trackSinks.forEach { (t, entry) ->
             try {
@@ -357,7 +380,21 @@ object VoiceEngine {
             }
             s.launch {
                 try {
-                    r.localParticipant.setMicrophoneEnabled(on)
+                    if (on) {
+                        r.localParticipant.setMicrophoneEnabled(true)
+                    } else {
+                        // Echtes Abschalten statt Soft-Mute: Track zurückziehen und
+                        // stoppen, damit AudioRecord/Mikrofon-Hardware (und der grüne
+                        // Aufnahme-Indikator) bis zum Entmuten wirklich aus sind.
+                        val track = r.localParticipant
+                            .getTrackPublication(Track.Source.MICROPHONE)
+                            ?.track
+                        if (track != null) {
+                            r.localParticipant.unpublishTrack(track, stopOnUnpublish = true)
+                        } else {
+                            r.localParticipant.setMicrophoneEnabled(false)
+                        }
+                    }
                     Log.i(TAG, "mikrofon ${if (on) "an" else "aus"}")
                     done.onResult(null)
                 } catch (e: Exception) {
@@ -373,7 +410,7 @@ object VoiceEngine {
      *  Pegel am SDK-Zustand des jeweiligen Pfads (Erstsubscribe vs. Reconnect)
      *  und konnte leise ausfallen. */
     private fun applyRemoteVolumes() {
-        val v = if (deafened) 0.0 else PLAYBACK_BOOST
+        val v = if (deafened || joining) 0.0 else PLAYBACK_BOOST
         remoteAudio.forEach { t ->
             try {
                 t.setVolume(v)

@@ -27,7 +27,7 @@ import { directMessages } from '$lib/stores/directMessages.svelte';
 import { privateGruppen } from '$lib/stores/privateGruppen.svelte';
 import { aktivitaetsUhr, beobachten } from '$lib/nachrichten/aktivitaet';
 
-const NACHLAUF_MS = 1500;
+const NACHLAUF_MS = 300;
 
 /** Gab es eben eine echte Eingabe? Nur dann darf der Server einen
  *  zurückgehaltenen Handy-Push für das Gelesene verwerfen
@@ -42,21 +42,27 @@ function senden(channelId: string, messageId: string, aktiv: boolean): Promise<v
   if (privateGruppen.istGruppe(channelId)) {
     return gruppenLesestandSetzen(channelId, messageId, aktiv);
   }
-  // `aktiv` als Abfrage-Parameter, nicht im Rumpf: ein älterer Server
-  // übergeht ihn still, statt die Meldung abzuweisen.
-  return request<void>(
-    `/dm-channels/${encodeURIComponent(channelId)}/lesestand${aktiv ? '?aktiv=1' : ''}`,
-    // Bewusst als STRING: 19-stellige lokale E2EE-IDs sprengen den
-    // sicheren Number-Bereich, Number() würde still runden (P0.2-Bug).
-    { method: 'PUT', body: { last_read_message_id: messageId } },
-    // DMs sind cloud-only (Muster wie gruppen.ts) — der Aufruf muss
-    // an den Cloud-Server geroutet werden, nicht an den aktiven.
-    { serverId: serversStore.cloudId() }
-  );
+  if (directMessages.byId[channelId]) {
+    // `aktiv` als Abfrage-Parameter, nicht im Rumpf: ein älterer Server
+    // übergeht ihn still, statt die Meldung abzuweisen.
+    return request<void>(
+      `/dm-channels/${encodeURIComponent(channelId)}/lesestand${aktiv ? '?aktiv=1' : ''}`,
+      // Bewusst als STRING: 19-stellige lokale E2EE-IDs sprengen den
+      // sicheren Number-Bereich, Number() würde still runden (P0.2-Bug).
+      { method: 'PUT', body: { last_read_message_id: messageId } },
+      // DMs sind cloud-only (Muster wie gruppen.ts) — der Aufruf muss
+      // an den Cloud-Server geroutet werden, nicht an den aktiven.
+      { serverId: serversStore.cloudId() }
+    );
+  }
+  // Server-/Community-Kanäle: live an alle eigenen Geräte spiegeln.
+  return request<void>(`/channels/${encodeURIComponent(channelId)}/lesestand`, {
+    method: 'PUT',
+    body: { last_read_message_id: messageId }
+  });
 }
 
 function melden(channelId: string, messageId: string): void {
-  if (!directMessages.byId[channelId] && !privateGruppen.istGruppe(channelId)) return;
   // Beim Lesen gefragt, nicht erst nach dem Nachlauf.
   const aktiv = anwesenheit.istAktiv();
   const bestehend = schwebend.get(channelId);

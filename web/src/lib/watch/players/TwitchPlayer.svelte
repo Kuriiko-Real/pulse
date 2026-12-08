@@ -91,7 +91,8 @@
         width: '100%',
         height: '100%',
         autoplay: startPlaying,
-        muted: false
+        muted: false,
+        controls: false
       };
       if (source.type === 'twitch_live') options.channel = source.channel;
       else {

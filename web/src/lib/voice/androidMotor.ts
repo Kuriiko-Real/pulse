@@ -97,16 +97,20 @@ export class AndroidMotor {
     gen: number,
     opts: { startMuted?: boolean; startDeafened?: boolean; micBeforeDeafen: boolean }
   ): Promise<boolean> {
+    const w = this.#wirt;
+    const h = this.#haken;
+    const taub = Boolean(opts.startDeafened);
+    const willMic = !w.pttMode && !(opts.startMuted || taub) && !h.adminStumm();
     const ergebnis = await nativeVoiceJoin(
       resp,
       settings.audio.echoCancellation,
       settings.audio.noiseSuppression !== 'off',
-      gen
+      gen,
+      'voice',
+      willMic
     );
     if (ergebnis === 'web') return false;
     if (ergebnis === 'ueberholt') return true;
-    const w = this.#wirt;
-    const h = this.#haken;
     // Überholt, während die Engine verband: GENAU diesen Raum abbauen — die
     // `joinId` sorgt dafür, dass ein inzwischen gestarteter neuerer nicht
     // mitgerissen wird (die Engine ist ein Singleton).
@@ -122,7 +126,6 @@ export class AndroidMotor {
     void setMicService(true);
     // Die Taub-Schaltung der Engine an den hiesigen Zustand koppeln: die
     // Engine überlebt Reloads, ihr Taub-Flag also auch — hier ist Wahrheit.
-    const taub = Boolean(opts.startDeafened);
     void nativeSetDeafened(taub);
     w.micEnabled = !w.pttMode && !(opts.startMuted || taub);
     if (w.micEnabled) {

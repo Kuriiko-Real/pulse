@@ -69,6 +69,7 @@
   let reaktionenAn = $state(false);
 
   let videoEl = $state<HTMLVideoElement | null>(null);
+  let spielt = $state(true);
   let audioEl = $state<HTMLAudioElement | null>(null);
   let volume = $state(100);
   // Remembers last non-zero volume so the mute toggle can restore it.
@@ -394,6 +395,17 @@
     reaktionenAn={reaktionenAn}
     onToggleReaktionen={streamerId ? () => (reaktionenAn = !reaktionenAn) : undefined}
     onDetach={docPipAvailable ? () => void openDocPip() : undefined}
+    onTogglePlay={() => {
+      if (!videoEl) return;
+      if (videoEl.paused) {
+        void videoEl.play();
+        spielt = true;
+      } else {
+        videoEl.pause();
+        spielt = false;
+      }
+    }}
+    {spielt}
     onHide={() => openedTiles.close('screen', channelId, identity)}
     stats={statsPill}
   >

@@ -54,6 +54,7 @@ interface NativeVoicePlugin {
     noiseSuppression: boolean;
     tag: string;
     joinId: number;
+    enableMic?: boolean;
   }): Promise<void>;
   /** Mit `joinId`: nur beenden, wenn der laufende Raum zu diesem Join gehört
    *  (ein überholter Join reisst sonst den Raum des neueren ab — die Engine
@@ -113,7 +114,8 @@ export async function nativeVoiceJoin(
   echoCancellation: boolean,
   noiseSuppression: boolean,
   joinId: number,
-  tag = 'voice'
+  tag = 'voice',
+  enableMic = false
 ): Promise<NativerJoin> {
   if (!nativeVoiceErlaubt()) return 'web';
   letzterJoin = joinId;
@@ -124,7 +126,8 @@ export async function nativeVoiceJoin(
       echoCancellation,
       noiseSuppression,
       tag,
-      joinId
+      joinId,
+      enableMic
     });
     if (letzterJoin === joinId) aktiveJoinId = joinId;
     return 'nativ';

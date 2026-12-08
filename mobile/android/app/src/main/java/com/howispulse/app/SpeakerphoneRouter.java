@@ -149,8 +149,9 @@ public class SpeakerphoneRouter {
                 public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
                     // Routing neu bewerten, wenn ein Ausgabegerät erscheint — vor
                     // allem das BT-SCO-Gerät, das zum Join-Zeitpunkt noch fehlt.
-                    if (!voiceActive
-                            || audioManager.getMode() != AudioManager.MODE_IN_COMMUNICATION) return;
+                    // Kein !voiceActive-Gate: auf dem nativen Sprachweg setzt das
+                    // LiveKit-SDK MODE_IN_COMMUNICATION selbst (voiceActive bleibt false).
+                    if (audioManager.getMode() != AudioManager.MODE_IN_COMMUNICATION) return;
                     for (AudioDeviceInfo d : addedDevices) {
                         if (d.isSink() && (d.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
                                 || d.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
@@ -197,8 +198,7 @@ public class SpeakerphoneRouter {
                     // und gate't selbst (AUTO + Headset → OS-Default). BT weg
                     // während des Calls: apply() fällt mit ROUTE_DEVICE auf AUTO
                     // (Lautsprecher) zurück — nicht auf der toten Route kleben.
-                    if (!voiceActive
-                            || audioManager.getMode() != AudioManager.MODE_IN_COMMUNICATION) return;
+                    if (audioManager.getMode() != AudioManager.MODE_IN_COMMUNICATION) return;
                     applyWithReassert();
                 }
             };
@@ -430,10 +430,16 @@ public class SpeakerphoneRouter {
                     // setCommunicationDevice allein re-routet ihn nicht. Das
                     // deprecated setSpeakerphoneOn greift an derselben Stelle,
                     // an der die Track-Verdrahtung hängt, und zwingt die
-                    // Umschaltung; ohne BT-Fall ist es exakt deckungsgleich mit
-                    // der Wahl oben (AUTO+BT → BT-SCO, hier NICHT anfassen).
-                    boolean speakerTarget = target.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
-                    audioManager.setSpeakerphoneOn(speakerTarget);
+                    // Umschaltung. WICHTIG: NUR für Lautsprecher/Hörmuschel —
+                    // bei BT-SCO/BLE-Headset setzt setSpeakerphoneOn(false) unter
+                    // Android 12+ das Kommunikationsgerät wieder auf die Hörmuschel
+                    // zurück und trennt HFP/SCO!
+                    int targetType = target.getType();
+                    if (targetType == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                        audioManager.setSpeakerphoneOn(true);
+                    } else if (targetType == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) {
+                        audioManager.setSpeakerphoneOn(false);
+                    }
                 }
             } else {
                 // API 24–30: deprecated, aber der einzige Weg. Bei ROUTE_AUTO + BT

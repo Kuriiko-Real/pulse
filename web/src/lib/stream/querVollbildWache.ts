@@ -69,6 +69,7 @@ export function querVollbildBeobachten(id: string, kachel: QuerVollbildKachel): 
   const ziel = zielFuer(kachel);
   querKacheln.anmelden(id);
   const verlauf = new QuerVerlauf(jetztQuer());
+  let autoVollbild = false;
   const pruefen = () => {
     const aktion = verlauf.schritt({
       quer: jetztQuer(),
@@ -76,8 +77,13 @@ export function querVollbildBeobachten(id: string, kachel: QuerVollbildKachel): 
       ziel: querKacheln.istZiel(id),
       eingabeFokussiert: istEingabe(document.activeElement as HTMLInputElement | null)
     });
-    if (aktion === 'betreten') ziel.betreten();
-    else if (aktion === 'verlassen') ziel.verlassen();
+    if (aktion === 'betreten') {
+      autoVollbild = true;
+      ziel.betreten();
+    } else if (aktion === 'verlassen' && autoVollbild) {
+      autoVollbild = false;
+      ziel.verlassen();
+    }
   };
   // Drei Quellen für denselben Wechsel: welche zuerst kommt und ob die Masse
   // dann schon stehen, ist nicht festgelegt. `schritt` handelt nur beim

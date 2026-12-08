@@ -102,8 +102,13 @@
   // gegen den Host. `spielt` folgt den Player-Ereignissen (handleEvent).
   let spielt = $state(true);
   function togglePlay(): void {
-    if (spielt) playerHandle?.pause();
-    else playerHandle?.play();
+    if (spielt) {
+      spielt = false;
+      playerHandle?.pause();
+    } else {
+      spielt = true;
+      playerHandle?.play();
+    }
   }
   function toggleChat(): void {
     chatOpen = !chatOpen;

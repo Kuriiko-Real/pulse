@@ -185,9 +185,7 @@
   });
   // Der Lage-Zähler: im Vollbild darf das Gerät drehen (layoutLage lässt die
   // Orientierungs-Sperre los) — sonst „kippt nichts", während das Vollbild
-  // hochkant eingefroren wirkt. Gilt für BEIDE Wege ins Vollbild: Kippen
-  // (eigenes) und Knopf (echtes Element-Vollbild) — der Knopf-Weg war der
-  // zweite Nutzerbefund vom 2026-10-19.
+  // hochkant eingefroren wirkt.
   $effect(() => {
     if (!isFullscreen) return;
     kachelVollbildLage.anmelden();
@@ -211,7 +209,7 @@
       isFullscreen
         ? 'rounded-none border-0'
         : 'rounded-2xl border border-border handy:rounded-none handy:border-0',
-      eigenesVollbild ? 'fixed inset-0 z-40 bg-black' : 'bg-bg-chat'
+      eigenesVollbild ? 'fixed inset-0 z-[60] h-dvh w-screen bg-black' : 'bg-bg-chat'
     ].join(' ')
   );
 

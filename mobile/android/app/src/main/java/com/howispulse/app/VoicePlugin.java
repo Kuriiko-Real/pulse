@@ -44,10 +44,12 @@ public class VoicePlugin extends Plugin {
         }
         boolean echoCancellation = Boolean.TRUE.equals(call.getBoolean("echoCancellation", false));
         boolean noiseSuppression = Boolean.TRUE.equals(call.getBoolean("noiseSuppression", false));
+        boolean enableMic = Boolean.TRUE.equals(call.getBoolean("enableMic", false))
+                && getPermissionState("microphone") == PermissionState.GRANTED;
         String tag = call.getString("tag", "");
         VoiceEngine.join(getContext().getApplicationContext(), wsUrl, token,
                 echoCancellation, noiseSuppression, tag != null ? tag : "",
-                joinId(call), abschluss(call));
+                joinId(call), enableMic, abschluss(call));
     }
 
     /**
